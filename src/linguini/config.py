@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SECRETS_DIR = Path("/run/secrets")
+HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+HEADER_VALUE = re.compile(r"[\t\x20-\x7e]*")
 
 
 class Settings(BaseSettings):
@@ -35,7 +38,14 @@ class Settings(BaseSettings):
         default_factory=dict, description="Model profile overrides for picky servers"
     )
     session_header: str | None = Field(
-        default=None, description="Header carrying a stable per-thread id, e.g. x-opencode-session for OpenCode Go"
+        default=None,
+        description="Header carrying a stable per-thread id, e.g. x-session-id for OpenRouter or "
+        "x-opencode-session for OpenCode Go",
+    )
+    app_headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Extra headers sent on every model request, e.g. HTTP-Referer and X-OpenRouter-Title "
+        "for OpenRouter app attribution",
     )
     guard_model: str = Field(
         default="",
@@ -72,6 +82,16 @@ class Settings(BaseSettings):
     def _read_key_file(cls, value: object) -> object:
         if isinstance(value, str) and value.startswith("file:"):
             return Path(value.removeprefix("file:")).read_text()
+        return value
+
+    @field_validator("app_headers")
+    @classmethod
+    def _check_headers(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, header in value.items():
+            if not HEADER_NAME.fullmatch(name):
+                raise ValueError(f"{name!r} is not a valid HTTP header name")
+            if not HEADER_VALUE.fullmatch(header):
+                raise ValueError(f"header {name!r} has a value with control or non-ASCII characters")
         return value
 
     @property

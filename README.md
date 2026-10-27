@@ -104,7 +104,8 @@ Every setting is an environment variable with the `LINGUINI_` prefix. Docker sec
 | `OPENAI_API_KEY` | depends | API key for that server; local servers often ignore it. |
 | `SUMMARY_MODEL` | no | Cheaper model used to summarize long threads. Defaults to `MODEL`. |
 | `MODEL_PROFILE` | no | JSON object of overrides for picky servers, e.g. `{"strict_tools": false}`. |
-| `SESSION_HEADER` | no | Header that carries the thread id on every model call, for servers that route or cache by conversation. OpenCode Go requires `x-opencode-session`. |
+| `SESSION_HEADER` | no | Header that carries the thread id on every model call, for servers that route or cache by conversation. OpenRouter groups requests into sessions by `x-session-id`; OpenCode Go requires `x-opencode-session`. |
+| `APP_HEADERS` | no | JSON object of headers sent on every model call. OpenRouter lists the app by `HTTP-Referer` and `X-OpenRouter-Title` instead of as Unknown; see `.env.example`. |
 | `GUARD_MODEL` | no | Decision model that screens each message for off-topic requests and attacks, e.g. `typesafe/jev-1.14`. Unset by default, which turns the screen off. |
 | `DECISIONS_BASE_URL` | no | System One API base URL serving `GUARD_MODEL`. Default `https://openrouter.ai/api/v1`. |
 | `DECISIONS_API_KEY` | no | Key for `DECISIONS_BASE_URL`. Defaults to `OPENAI_API_KEY` only when `OPENAI_BASE_URL` is on the same host; otherwise the gate stays off and the app logs an error at startup. |
@@ -117,6 +118,8 @@ Every setting is an environment variable with the `LINGUINI_` prefix. Docker sec
 | `HISTORY_TOKEN_BUDGET` | no | Default 24000; above this a thread's older turns are summarized. |
 | `SESSION_TTL_DAYS`, `SESSION_IDLE_DAYS` | no | Default 90 and 14. |
 | `DATA_DIR`, `STATIC_DIR` | no | Set by the image; override only for local runs. |
+
+OpenRouter spreads requests across the hosts that serve a model, and the cheapest host does not always win. To try the cheapest host first, set the default provider sort to Price at https://openrouter.ai/settings/preferences. The cheapest host sometimes runs a compressed model that is worse at tool calls; exclude it at https://openrouter.ai/settings/privacy.
 
 Login providers are optional. `GET /api/config` tells the web app which ones are enabled. Apple requires a paid Apple Developer membership per self-hoster; there is no shared client.
 
