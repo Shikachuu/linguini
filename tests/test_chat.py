@@ -111,6 +111,30 @@ def test_tool_retry_paths_leave_inventory_alone(client, home, thread, scripted: 
     assert items(client, home) == []
 
 
+def test_tools_accept_objects_sent_as_json_strings(client, home, thread, scripted: Scripted) -> None:
+    chat(client, home, thread, "stringly add 2 kg csirkemáj")
+    chat(client, home, thread, "stringly set 1 kg csirkemáj")
+    assert scripted.retries == []
+    [item] = items(client, home)
+    assert (item["name"], item["quantity"], item["unit"], item["notes"]) == ("csirkemáj", 1, "kg", "frozen")
+
+
+def test_tools_accept_lists_and_recipes_sent_as_json_strings(client, home, thread, scripted: Scripted) -> None:
+    chat(client, home, thread, "add 1 kg rizs")
+    chat(client, home, thread, "stringly ate 300 g rizs")
+    chat(client, home, thread, "stringly save Rizses")
+    assert scripted.retries == []
+    assert items(client, home)[0]["quantity"] == pytest.approx(0.7)
+    assert [r["title"] for r in client.get(f"/api/households/{home}/recipes").json()] == ["Rizses"]
+
+
+@pytest.mark.parametrize("raw", ["{bad", "[1]", "rizs"])
+def test_unusable_json_string_args_ask_the_model_to_retry(client, home, thread, scripted: Scripted, raw: str) -> None:
+    chat(client, home, thread, f"stringly raw {raw}")
+    assert len(scripted.retries) == 1 and "item" in scripted.retries[0]
+    assert items(client, home) == []
+
+
 def test_failed_run_keeps_prompt_and_frees_thread(client, home, thread, settings: Settings) -> None:
     events = sse_events(chat(client, home, thread, "boom"))
     assert any(e["type"] == "error" for e in events)

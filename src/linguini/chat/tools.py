@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Annotated, Any
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 from pydantic_ai import FunctionToolset, ModelRetry, RunContext
 
 from linguini.chat.deps import AgentDeps
@@ -18,6 +19,19 @@ from linguini.recipes import service as recipes
 from linguini.recipes.service import MAX_SERVINGS, RecipeData
 
 inventory_toolset: FunctionToolset[AgentDeps] = FunctionToolset(id="inventory")
+
+
+def _decode_json_string(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
+
+
+# Some models send a nested object or list argument as a JSON-encoded string.
+JsonArg = BeforeValidator(_decode_json_string)
 
 
 class ItemAmount(BaseModel):
@@ -104,7 +118,7 @@ async def search_items(ctx: RunContext[AgentDeps], query: Annotated[str, Field(m
 @inventory_toolset.tool
 async def add_items(
     ctx: RunContext[AgentDeps],
-    items: list[PurchasedItem],
+    items: Annotated[list[PurchasedItem], JsonArg],
     kifli_order_id: Annotated[str, Field(max_length=64)] | None = None,
 ) -> dict[str, Any]:
     """Add quantities to the inventory, creating items that do not exist yet.
@@ -134,7 +148,7 @@ async def add_items(
 
 
 @inventory_toolset.tool
-async def consume_items(ctx: RunContext[AgentDeps], items: list[ItemAmount]) -> dict[str, Any]:
+async def consume_items(ctx: RunContext[AgentDeps], items: Annotated[list[ItemAmount], JsonArg]) -> dict[str, Any]:
     """Subtract quantities after cooking, eating, or throwing something away.
 
     Quantities never go below zero; a shortfall is reported in the message.
@@ -156,7 +170,7 @@ async def consume_items(ctx: RunContext[AgentDeps], items: list[ItemAmount]) -> 
 @inventory_toolset.tool
 async def set_item(
     ctx: RunContext[AgentDeps],
-    item: ItemAmount,
+    item: Annotated[ItemAmount, JsonArg],
     expires_at: UTCInput | None = None,
     notes: Annotated[str, Field(max_length=500)] | None = None,
 ) -> dict[str, Any]:
@@ -309,7 +323,7 @@ async def get_recipe(ctx: RunContext[AgentDeps], recipe_id: Annotated[str, Field
 
 
 @recipe_toolset.tool
-async def save_recipe(ctx: RunContext[AgentDeps], recipe: RecipeData) -> dict[str, Any]:
+async def save_recipe(ctx: RunContext[AgentDeps], recipe: Annotated[RecipeData, JsonArg]) -> dict[str, Any]:
     """Save a recipe the user wants to keep, including one you invented in this conversation.
 
     Always include every allergen the dish contains. Quantities are per the given servings.

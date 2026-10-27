@@ -77,6 +77,7 @@ class Scripted:
     seen: list[list[ModelMessage]] = field(default_factory=list)
     retries: list[str] = field(default_factory=list)
     gate: asyncio.Event | None = None
+    gate_loop: asyncio.AbstractEventLoop | None = None
     settings_seen: list[object] = field(default_factory=list)
 
     async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
@@ -105,6 +106,24 @@ class Scripted:
             return
         if prompt.startswith("add "):
             yield call("add_items", amount(prompt[4:]), "call-add")
+        elif prompt.startswith("stringly add "):
+            yield call("add_items", {"items": json.dumps(amount(prompt[13:])["items"])}, "call-add-str")
+        elif prompt.startswith("stringly ate "):
+            yield call("consume_items", {"items": json.dumps(amount(prompt[13:])["items"])}, "call-eat-str")
+        elif prompt.startswith("stringly save "):
+            recipe = {
+                "title": prompt[14:],
+                "servings": 2,
+                "ingredients": [{"name": "rizs", "quantity": 200, "unit": "g"}],
+                "steps": ["cook"],
+                "allergens": [],
+            }
+            yield call("save_recipe", {"recipe": json.dumps(recipe)}, "call-save-str")
+        elif prompt.startswith("stringly raw "):
+            yield call("set_item", {"item": prompt[13:]}, "call-set-raw")
+        elif prompt.startswith("stringly set "):
+            item = json.dumps(amount(prompt[13:])["items"][0])
+            yield call("set_item", {"item": item, "notes": "frozen"}, "call-set-str")
         elif prompt.startswith("ate "):
             yield call("consume_items", amount(prompt[4:]), "call-eat")
         elif prompt in {"undo", "undo twice"}:
@@ -151,6 +170,7 @@ class Scripted:
                 yield call("add_items", amount(add), "call-add-after-text")
         elif prompt == "wait":
             self.gate = asyncio.Event()
+            self.gate_loop = asyncio.get_running_loop()
             yield "waiting..."
             await self.gate.wait()
             yield "released"
@@ -159,6 +179,10 @@ class Scripted:
             raise RuntimeError("model exploded")
         else:
             yield f"echo: {prompt} (history={len(messages) - 1})"
+
+    def release_from_thread(self) -> None:
+        assert self.gate is not None and self.gate_loop is not None
+        self.gate_loop.call_soon_threadsafe(self.gate.set)
 
     def model(self) -> FunctionModel:
         return FunctionModel(stream_function=self.stream, model_name="scripted")
