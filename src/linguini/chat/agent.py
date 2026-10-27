@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from openai import AsyncOpenAI
 from pydantic import SecretStr
 from pydantic_ai import Agent, ModelSettings, RunContext, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ModelRequest, UserPromptPart
-from pydantic_ai.models import Model, ModelRequestContext
+from pydantic_ai.models import Model, ModelRequestContext, create_async_httpx2_client
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.system_one import SystemOneModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
@@ -34,10 +35,13 @@ def build_model(settings: Settings, model_settings: ModelSettings | None = None)
     Returns:
         A chat-completions model.
     """
-    provider = OpenAIProvider(
+    client = AsyncOpenAI(
         base_url=str(settings.openai_base_url) if settings.openai_base_url else None,
         api_key=settings.openai_api_key.get_secret_value(),
+        http_client=create_async_httpx2_client(),
+        default_headers=settings.app_headers,
     )
+    provider = OpenAIProvider(openai_client=client)
     profile = OpenAIModelProfile(
         openai_supports_strict_tool_definition=settings.model_profile.get("strict_tools", True),
         supports_json_schema_output=settings.model_profile.get("json_schema_output", True),
@@ -73,7 +77,7 @@ def build_decision_model(settings: Settings, name: str) -> Model:
             f"{settings.decisions_base_url.host} differs from the chat server; set LINGUINI_DECISIONS_API_KEY"
         )
     provider = SystemOneProvider(base_url=str(settings.decisions_base_url), api_key=key.get_secret_value())
-    return SystemOneModel(name, provider=provider)
+    return SystemOneModel(name, provider=provider, settings=ModelSettings(extra_headers=settings.app_headers))
 
 
 def session_settings(settings: Settings, session_id: str) -> ModelSettings | None:
