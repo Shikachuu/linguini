@@ -82,3 +82,11 @@ export const threadMessages = async (messages: ThreadDetail["messages"]): Promis
 
   return mergeAssistantMessages(await validateUIMessages({ messages }))
 }
+
+export const formatElapsed = (ms: number): string => {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+
+  if (seconds < 60) return `${seconds}s`
+
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
+}

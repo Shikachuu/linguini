@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { errorMessage } from "@/lib/errors"
 import { formatDateTime } from "@/lib/format"
+import { forgetThreadChat } from "@/lib/thread-chat"
 
 export const NewChatButton = ({ hid }: { hid: string }) => {
   const queryClient = useQueryClient()
@@ -152,6 +153,7 @@ const DeleteThreadDialog = ({ hid, thread, open, onOpenChange, active }: ThreadD
   const remove = useDeleteThread({
     mutation: {
       onSuccess: async () => {
+        forgetThreadChat(thread.id)
         await refresh()
 
         if (active) await navigate({ to: "/h/$hid/chat", params: { hid } })

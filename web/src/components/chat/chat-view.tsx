@@ -1,10 +1,9 @@
 import { useChat } from "@ai-sdk/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { DefaultChatTransport, isToolUIPart, type UIMessage } from "ai"
-import { useMemo } from "react"
-import { toast } from "sonner"
-import { apiHeaders } from "@/api/fetcher"
-import { getGetThreadQueryKey, getListThreadsQueryKey } from "@/api/gen/endpoints/chat/chat"
+import { isToolUIPart, type UIMessage } from "ai"
+import { XIcon } from "lucide-react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import type { StickToBottomContext } from "use-stick-to-bottom"
 import {
   Conversation,
   ConversationContent,
@@ -16,57 +15,104 @@ import {
   PromptInput,
   PromptInputBody,
   PromptInputFooter,
+  PromptInputProvider,
   PromptInputSubmit,
   PromptInputTextarea,
+  usePromptInputController,
 } from "@/components/ai-elements/prompt-input"
 import { ToolPart } from "@/components/chat/tool-part"
-import { chatErrorMessage, chatRequestBody, keyedParts } from "@/lib/chat"
-import { invalidatePantry } from "@/lib/pantry"
-import { invalidateRecipes } from "@/lib/recipes"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { formatElapsed, keyedParts } from "@/lib/chat"
+import { threadChat, type ThreadChat } from "@/lib/thread-chat"
 
 type ChatViewProps = {
   hid: string
   tid: string
   initialMessages: UIMessage[]
+  loadedAt: number
 }
 
-const chatTransport = (hid: string, tid: string) => {
-  return new DefaultChatTransport({
-    api: `/api/households/${hid}/threads/${tid}/chat`,
-    headers: () => Object.fromEntries(apiHeaders("POST")),
-    credentials: "same-origin",
-    prepareSendMessagesRequest: ({ id, messages }) => ({ body: chatRequestBody(id, messages) }),
-  })
+const Elapsed = ({ since }: { since: number }) => {
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now())
+    }, 1000)
+
+    return () => {
+      clearInterval(timer)
+    }
+  }, [])
+
+  return <span className="tabular-nums">{formatElapsed(now - since)}</span>
 }
 
-export const ChatView = ({ hid, tid, initialMessages }: ChatViewProps) => {
-  const queryClient = useQueryClient()
-  const transport = useMemo(() => chatTransport(hid, tid), [hid, tid])
+const Working = ({ startedAt }: { startedAt: number | null }) => {
+  return (
+    <output className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Spinner aria-hidden />
+      <span className="animate-pulse">Working</span>
+      {startedAt !== null && <Elapsed since={startedAt} />}
+    </output>
+  )
+}
 
-  const { messages, sendMessage, status, stop } = useChat({
-    id: tid,
-    messages: initialMessages,
-    transport,
-    onFinish: () => {
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: getListThreadsQueryKey(hid) }),
-        queryClient.invalidateQueries({ queryKey: getGetThreadQueryKey(hid, tid) }),
-        invalidatePantry(queryClient, hid),
-        invalidateRecipes(queryClient, hid),
-      ])
-    },
-    onError: (error) => {
-      toast.error(chatErrorMessage(error))
-    },
-  })
+const Composer = ({ session, onSend }: { session: ThreadChat; onSend: () => void }) => {
+  const { status } = useChat({ chat: session.chat })
+  const { returned } = useSyncExternalStore(session.subscribe, session.getState)
+  const { textInput } = usePromptInputController()
 
-  const busy = status === "submitted" || status === "streaming"
+  useEffect(() => {
+    if (returned === null) return
+    const draft = textInput.value.trim()
+    textInput.setInput(draft ? `${returned}\n\n${draft}` : returned)
+    session.takeReturned()
+  }, [returned, session, textInput])
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Conversation>
+    <PromptInput
+      onSubmit={({ text }) => {
+        const message = text.trim()
+
+        if (!message) return
+        session.submit(message)
+        onSend()
+      }}
+    >
+      <PromptInputBody>
+        <PromptInputTextarea placeholder="Message the kitchen" />
+      </PromptInputBody>
+      <PromptInputFooter className="justify-end">
+        <PromptInputSubmit
+          status={status}
+          onStop={() => {
+            session.stop()
+          }}
+        />
+      </PromptInputFooter>
+    </PromptInput>
+  )
+}
+
+export const ChatView = ({ hid, tid, initialMessages, loadedAt }: ChatViewProps) => {
+  const queryClient = useQueryClient()
+  const [session] = useState(() => threadChat(queryClient, hid, tid, initialMessages, loadedAt))
+  const { messages, status } = useChat({ chat: session.chat })
+  const { queued, startedAt } = useSyncExternalStore(session.subscribe, session.getState)
+  const scroll = useRef<StickToBottomContext>(null)
+  const busy = status === "submitted" || status === "streaming"
+
+  useEffect(() => {
+    session.sync(initialMessages, loadedAt)
+  }, [session, initialMessages, loadedAt])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Conversation contextRef={scroll}>
         <ConversationContent className="mx-auto w-full max-w-3xl gap-4">
-          {messages.length === 0 ? (
+          {messages.length === 0 && queued.length === 0 ? (
             <ConversationEmptyState
               title="What's cooking?"
               description="Tell me what you bought or used, ask what to cook, or ask me to check Kifli."
@@ -96,28 +142,39 @@ export const ChatView = ({ hid, tid, initialMessages }: ChatViewProps) => {
               </Message>
             ))
           )}
-          {status === "submitted" && <p className="text-sm text-muted-foreground">Thinking...</p>}
+          {busy && <Working startedAt={startedAt} />}
+          {queued.map(({ id, text }) => (
+            <Message key={id} from="user" className="opacity-60">
+              <MessageContent>
+                <p className="whitespace-pre-wrap">{text}</p>
+              </MessageContent>
+              <div className="flex items-center gap-1 self-end text-xs text-muted-foreground">
+                Queued
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Remove queued message"
+                  onClick={() => {
+                    session.unqueue(id)
+                  }}
+                >
+                  <XIcon />
+                </Button>
+              </div>
+            </Message>
+          ))}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
       <div className="mx-auto w-full max-w-3xl p-3">
-        <PromptInput
-          onSubmit={({ text }) => {
-            if (text.trim() && !busy) void sendMessage({ text: text.trim() })
-          }}
-        >
-          <PromptInputBody>
-            <PromptInputTextarea placeholder="Message the kitchen" />
-          </PromptInputBody>
-          <PromptInputFooter className="justify-end">
-            <PromptInputSubmit
-              status={status}
-              onStop={() => {
-                void stop()
-              }}
-            />
-          </PromptInputFooter>
-        </PromptInput>
+        <PromptInputProvider>
+          <Composer
+            session={session}
+            onSend={() => {
+              void scroll.current?.scrollToBottom()
+            }}
+          />
+        </PromptInputProvider>
       </div>
     </div>
   )

@@ -1,5 +1,6 @@
 import re
 
+from chat_models import Scripted
 from conftest import OpenPage
 from flows import create_household, pantry_row, send, sign_in
 from idp import FakeIdp
@@ -72,3 +73,69 @@ def test_desktop_shows_threads_beside_the_conversation(page: Page, home: str) ->
     open_new_chat(page)
     expect(page.get_by_role("heading", name="Chats")).to_be_visible()
     expect(page.get_by_placeholder("Message the kitchen")).to_be_visible()
+
+
+def test_long_conversation_keeps_the_newest_reply_in_view(page: Page, home: str) -> None:
+    open_new_chat(page)
+    for turn in range(10):
+        send(page, f"turn {turn}")
+        expect(page.get_by_text(re.compile(rf"^echo: turn {turn} "))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"^echo: turn 9 "))).to_be_in_viewport()
+    expect(page.get_by_placeholder("Message the kitchen")).to_be_in_viewport()
+
+    page.reload()
+    expect(page.get_by_text(re.compile(r"^echo: turn 9 "))).to_be_in_viewport()
+
+    page.get_by_text(re.compile(r"^echo: turn 0 ")).scroll_into_view_if_needed()
+    expect(page.get_by_text(re.compile(r"^echo: turn 9 "))).not_to_be_in_viewport()
+    send(page, "latest")
+    expect(page.get_by_text(re.compile(r"^echo: latest "))).to_be_in_viewport()
+
+
+def test_chat_link_reopens_the_last_chat(page: Page, home: str) -> None:
+    open_new_chat(page)
+    send(page, "hello")
+    expect(page.get_by_text("echo: hello (history=0)")).to_be_visible()
+    thread_url = page.url
+    page.get_by_role("link", name="Recipes").click()
+    expect(page.get_by_role("heading", name="Recipes")).to_be_visible()
+    page.get_by_role("link", name="Chat", exact=True).click()
+    expect(page).to_have_url(thread_url)
+    expect(page.get_by_text("echo: hello (history=0)")).to_be_visible()
+
+
+def test_reply_and_queued_message_survive_leaving_the_chat(page: Page, home: str, scripted: Scripted) -> None:
+    open_new_chat(page)
+    send(page, "wait")
+    expect(page.get_by_text("Working")).to_be_visible()
+    send(page, "after")
+    expect(page.get_by_text("Queued")).to_be_visible()
+    page.get_by_role("link", name="Recipes").click()
+    expect(page.get_by_role("heading", name="Recipes")).to_be_visible()
+    for _ in range(100):
+        if scripted.gate is not None:
+            break
+        page.wait_for_timeout(50)
+    assert scripted.gate is not None
+    scripted.release_from_thread()
+    page.get_by_role("link", name="Chat", exact=True).click()
+    expect(page.get_by_text(re.compile(r"released"))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"^echo: after "))).to_be_visible()
+    expect(page.get_by_text("Queued")).to_be_hidden()
+
+
+def test_hovering_a_chat_does_not_change_which_chat_the_link_reopens(page: Page, home: str) -> None:
+    open_new_chat(page)
+    send(page, "older")
+    expect(page.get_by_text(re.compile(r"^echo: older "))).to_be_visible()
+    older_url = page.url
+    open_new_chat(page)
+    expect(page).not_to_have_url(older_url)
+    send(page, "newer")
+    expect(page.get_by_text(re.compile(r"^echo: newer "))).to_be_visible()
+    newer_url = page.url
+    page.get_by_role("link", name=re.compile(r"^older")).hover()
+    page.wait_for_timeout(500)
+    page.get_by_role("link", name="Recipes").click()
+    page.get_by_role("link", name="Chat", exact=True).click()
+    expect(page).to_have_url(newer_url)

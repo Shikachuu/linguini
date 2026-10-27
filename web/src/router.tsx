@@ -2,6 +2,7 @@ import { hashKey, MutationCache, QueryCache, QueryClient } from "@tanstack/react
 import { createRouter, type RouterHistory } from "@tanstack/react-router"
 import { getMeQueryKey } from "@/api/gen/endpoints/auth/auth"
 import { isUnauthorized } from "@/lib/errors"
+import { clearSession } from "@/lib/session"
 import { routeTree } from "./routeTree.gen"
 
 export type RouterContext = {
@@ -13,7 +14,7 @@ export const createAppRouter = (history?: RouterHistory) => {
 
   const redirectToLoginOnUnauthorized = (cause: unknown) => {
     if (!isUnauthorized(cause) || router.state.location.pathname === "/login") return
-    queryClient.clear()
+    clearSession(queryClient)
     void router.navigate({ to: "/login", search: { return_to: router.state.location.href } })
   }
 

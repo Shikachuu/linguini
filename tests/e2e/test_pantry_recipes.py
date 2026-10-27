@@ -60,6 +60,11 @@ def test_recipe_create_cook_and_undo(page: Page, home: str, server_url: str) -> 
     expect(page.get_by_role("heading", name="Tejberizs")).to_be_visible()
     expect(page.get_by_text("dairy", exact=True)).to_be_visible()
 
+    page.get_by_role("link", name="Edit recipe").click()
+    expect(page.get_by_role("heading", name="Edit recipe")).to_be_visible()
+    page.get_by_role("link", name="Back to recipe").click()
+    expect(page.get_by_role("heading", name="Tejberizs")).to_be_visible()
+
     page.get_by_role("button", name="Cook").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("button", name="Cook").click()
@@ -85,3 +90,9 @@ def test_recipe_search(page: Page, home: str, server_url: str) -> None:
     page.get_by_placeholder("Search by title or ingredient").fill("pala")
     expect(page.get_by_role("link", name=re.compile(r"Palacsinta"))).to_be_visible()
     expect(page.get_by_role("link", name=re.compile(r"Gulyas"))).to_be_hidden()
+
+
+def test_recipe_pages_link_back_to_the_list(page: Page, home: str, server_url: str) -> None:
+    page.goto(f"{server_url}/h/{home}/recipes/new")
+    page.get_by_role("link", name="Back to recipes").click()
+    expect(page).to_have_url(f"{server_url}/h/{home}/recipes")

@@ -8,7 +8,7 @@ import { ThemePicker } from "@/components/theme-picker"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { errorMessage } from "@/lib/errors"
-import { loginHref, type Provider } from "@/lib/session"
+import { clearSession, loginHref, type Provider } from "@/lib/session"
 
 const PROVIDER_LABEL: Record<Provider, string> = { google: "Google", apple: "Apple" }
 
@@ -23,7 +23,7 @@ const Account = () => {
   const { data: config } = useConfig()
 
   const signOut = async () => {
-    queryClient.clear()
+    clearSession(queryClient)
     await navigate({ to: "/login" })
   }
 

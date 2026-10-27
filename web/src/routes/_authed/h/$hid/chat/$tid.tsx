@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { threadMessages } from "@/lib/chat"
 import { errorMessage } from "@/lib/errors"
 import { invalidatePantry } from "@/lib/pantry"
+import { rememberThread } from "@/lib/session"
 
 const useThread = (hid: string, tid: string) =>
   useQuery({
@@ -20,6 +21,7 @@ const useThread = (hid: string, tid: string) =>
       return { title: detail.title, messages: await threadMessages(detail.messages) }
     },
     staleTime: Infinity,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
   })
 
@@ -60,11 +62,22 @@ const Thread = () => {
       </header>
       {thread.isPending && <Skeleton className="m-4 h-24" />}
       {thread.isError && <p className="p-4 text-sm text-destructive">{errorMessage(thread.error)}</p>}
-      {thread.data && <ChatView key={tid} hid={hid} tid={tid} initialMessages={thread.data.messages} />}
+      {thread.data && (
+        <ChatView
+          key={tid}
+          hid={hid}
+          tid={tid}
+          initialMessages={thread.data.messages}
+          loadedAt={thread.dataUpdatedAt}
+        />
+      )}
     </div>
   )
 }
 
 export const Route = createFileRoute("/_authed/h/$hid/chat/$tid")({
+  beforeLoad: ({ params, preload }) => {
+    if (!preload) rememberThread(params.hid, params.tid)
+  },
   component: Thread,
 })

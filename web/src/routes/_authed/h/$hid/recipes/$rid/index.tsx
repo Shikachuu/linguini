@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
-import { PencilIcon, Trash2Icon } from "lucide-react"
+import { ArrowLeftIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { useDeleteRecipe, useGetRecipe } from "@/api/gen/endpoints/recipes/recipes"
 import { PageHeader } from "@/components/app-shell"
 import { Confirm } from "@/components/confirm"
@@ -36,6 +36,13 @@ const RecipeView = () => {
     <article className="mx-auto max-w-content pb-6">
       <PageHeader
         title={r.title}
+        back={
+          <Button asChild variant="ghost" size="icon" aria-label="Back to recipes">
+            <Link to="/h/$hid/recipes" params={{ hid }}>
+              <ArrowLeftIcon />
+            </Link>
+          </Button>
+        }
         actions={
           <>
             <CookDialog hid={hid} recipe={r} />

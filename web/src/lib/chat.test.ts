@@ -1,6 +1,13 @@
 import type { UIMessage } from "ai"
 import { describe, expect, it } from "vite-plus/test"
-import { changeLines, chatErrorMessage, chatRequestBody, mergeAssistantMessages, threadMessages } from "./chat"
+import {
+  changeLines,
+  chatErrorMessage,
+  chatRequestBody,
+  formatElapsed,
+  mergeAssistantMessages,
+  threadMessages,
+} from "./chat"
 
 const user = (id: string, text: string): UIMessage => ({
   id,
@@ -106,5 +113,14 @@ describe("threadMessages", () => {
 
   it("rejects messages that are not UI messages", async () => {
     await expect(threadMessages([{ id: "u1", role: "robot", parts: [] }])).rejects.toThrow("Type validation failed")
+  })
+})
+
+describe("formatElapsed", () => {
+  it("shows seconds under a minute and minutes with padded seconds after", () => {
+    expect(formatElapsed(-5)).toBe("0s")
+    expect(formatElapsed(59_999)).toBe("59s")
+    expect(formatElapsed(60_000)).toBe("1m 00s")
+    expect(formatElapsed(65_000)).toBe("1m 05s")
   })
 })

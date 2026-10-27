@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { errorMessage } from "@/lib/errors"
 import { formatDate, formatDateTime } from "@/lib/format"
-import { refreshMe } from "@/lib/session"
+import { forgetHousehold, refreshMe } from "@/lib/session"
 
 const Settings = () => {
   const { hid } = Route.useParams()
@@ -57,6 +57,7 @@ const HouseholdCard = ({ hid }: { hid: string }) => {
   const remove = useDeleteHousehold({
     mutation: {
       onSuccess: async () => {
+        forgetHousehold(hid)
         await refreshMe(queryClient)
         await navigate({ to: "/" })
       },
@@ -172,6 +173,7 @@ const MembersCard = ({ hid }: { hid: string }) => {
     mutation: {
       onSuccess: async (_, { userId }) => {
         if (userId === me?.id) {
+          forgetHousehold(hid)
           await refreshMe(queryClient)
           await navigate({ to: "/" })
         } else {

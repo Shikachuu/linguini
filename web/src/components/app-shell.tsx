@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
   BookOpenIcon,
@@ -9,8 +9,9 @@ import {
   SettingsIcon,
   UserIcon,
 } from "lucide-react"
-import type { ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 import { useMe } from "@/api/gen/endpoints/auth/auth"
+import { useListThreads } from "@/api/gen/endpoints/chat/chat"
 import { LogoMark } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { APP_NAME } from "@/lib/brand"
+import { pickThread, rememberedThread, subscribeRememberedThread } from "@/lib/session"
 
 const NAV = [
   { to: "/h/$hid/chat", label: "Chat", icon: MessageSquareIcon },
@@ -32,6 +34,24 @@ const NAV = [
 const SIDEBAR_LINK = "flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
 
 const SIDEBAR_LINK_ACTIVE = { className: "bg-accent font-medium" }
+
+const useNavLinks = (hid: string) => {
+  const threads = useListThreads(hid)
+  const matchRoute = useMatchRoute()
+  const last = useSyncExternalStore(subscribeRememberedThread, () => rememberedThread(hid))
+  const tid = threads.data ? pickThread(last, threads.data) : undefined
+
+  return NAV.map(({ to, label, icon }) => ({
+    to,
+    label,
+    icon,
+    active: matchRoute({ to, params: { hid }, fuzzy: true }) !== false,
+    link:
+      to === "/h/$hid/chat" && tid !== undefined
+        ? ({ to: "/h/$hid/chat/$tid", params: { hid, tid } } as const)
+        : ({ to, params: { hid } } as const),
+  }))
+}
 
 const HouseholdSwitcher = ({ hid }: { hid: string }) => {
   const { data: me } = useMe()
@@ -62,6 +82,8 @@ const HouseholdSwitcher = ({ hid }: { hid: string }) => {
 }
 
 export const AppShell = ({ hid, children }: { hid: string; children: ReactNode }) => {
+  const nav = useNavLinks(hid)
+
   return (
     <div className="flex h-dvh flex-col md:flex-row">
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r p-3 md:flex">
@@ -70,8 +92,13 @@ export const AppShell = ({ hid, children }: { hid: string; children: ReactNode }
           <HouseholdSwitcher hid={hid} />
         </div>
         <nav className="mt-2 flex flex-col gap-1">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <Link key={to} to={to} params={{ hid }} className={SIDEBAR_LINK} activeProps={SIDEBAR_LINK_ACTIVE}>
+          {nav.map(({ to, link, active, label, icon: Icon }) => (
+            <Link
+              key={to}
+              {...link}
+              aria-current={active ? "page" : undefined}
+              className={cn(SIDEBAR_LINK, active && SIDEBAR_LINK_ACTIVE.className)}
+            >
               <Icon className="size-4" /> {label}
             </Link>
           ))}
@@ -93,13 +120,15 @@ export const AppShell = ({ hid, children }: { hid: string; children: ReactNode }
       </header>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
       <nav className="grid h-14 shrink-0 grid-cols-4 border-t bg-background md:hidden">
-        {NAV.map(({ to, label, icon: Icon }) => (
+        {nav.map(({ to, link, active, label, icon: Icon }) => (
           <Link
             key={to}
-            to={to}
-            params={{ hid }}
-            className="flex flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground"
-            activeProps={{ className: "text-foreground font-medium" }}
+            {...link}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex flex-col items-center justify-center gap-0.5 text-xs",
+              active ? "font-medium text-foreground" : "text-muted-foreground",
+            )}
           >
             <Icon className="size-5" />
             {label}
@@ -110,10 +139,19 @@ export const AppShell = ({ hid, children }: { hid: string; children: ReactNode }
   )
 }
 
-export const PageHeader = ({ title, actions }: { title: ReactNode; actions?: ReactNode }) => {
+type PageHeaderProps = {
+  title: ReactNode
+  actions?: ReactNode
+  back?: ReactNode
+}
+
+export const PageHeader = ({ title, actions, back }: PageHeaderProps) => {
   return (
     <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
-      <h1 className="truncate text-xl font-semibold">{title}</h1>
+      <div className="flex min-w-0 items-center gap-1">
+        {back !== undefined && <div className="-ml-2 shrink-0">{back}</div>}
+        <h1 className="truncate text-xl font-semibold">{title}</h1>
+      </div>
       {actions !== undefined && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
   )
