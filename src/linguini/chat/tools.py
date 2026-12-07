@@ -7,10 +7,11 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import HTTPException
-from pydantic import BaseModel, BeforeValidator, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, HttpUrl, field_validator
 from pydantic_ai import FunctionToolset, ModelRetry, RunContext
 
 from linguini.chat.deps import AgentDeps
+from linguini.chat.web import fetched_urls
 from linguini.db import UTCInput
 from linguini.inventory import service
 from linguini.inventory.units import Unit, format_quantity, parse_unit
@@ -326,14 +327,20 @@ async def get_recipe(ctx: RunContext[AgentDeps], recipe_id: Annotated[str, Field
 async def save_recipe(ctx: RunContext[AgentDeps], recipe: Annotated[RecipeData, JsonArg]) -> dict[str, Any]:
     """Save a recipe the user wants to keep, including one you invented in this conversation.
 
-    Always include every allergen the dish contains. Quantities are per the given servings.
+    Always include every allergen the dish contains. Quantities are per the given servings. Set source_url only to
+    the url of a page you read with fetch_page in this conversation.
 
     Args:
         recipe: Title, servings, ingredients with quantities and units, steps, and allergens.
 
     Returns:
         The saved recipe's id and title.
+
+    Raises:
+        ModelRetry: when source_url is not a page read in this conversation.
     """
+    if recipe.source_url is not None and str(recipe.source_url) not in _read_pages(ctx):
+        raise ModelRetry("source_url must be the url of a page you read with fetch_page in this conversation.")
     d = ctx.deps
     async with d.db.write_lock, d.db.write_session() as session:
         row = await recipes.create_recipe(
@@ -373,6 +380,10 @@ async def cook_recipe(
     except HTTPException as exc:
         raise ModelRetry(str(exc.detail)) from exc
     return {"recipe": _recipe_view(row, full=False), **_batch_view(batch)}
+
+
+def _read_pages(ctx: RunContext[AgentDeps]) -> set[str]:
+    return {str(HttpUrl(url)) for url in fetched_urls(ctx.messages) if url.startswith("https://")}
 
 
 def _recipe_uuid(value: str) -> uuid.UUID:

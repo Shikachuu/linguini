@@ -164,6 +164,14 @@ class Scripted:
             yield call("remove_item", {"name": prompt[7:], "user_confirmed": False}, "call-remove")
         elif prompt.startswith("delete "):
             yield call("remove_item", {"name": prompt[7:], "user_confirmed": True}, "call-delete")
+        elif prompt.startswith("save from "):
+            recipe = {
+                "title": "Sourced",
+                "ingredients": [{"name": "rizs", "quantity": 200, "unit": "g"}],
+                "source_url": prompt[10:],
+                "source_title": "Paprikás csirke",
+            }
+            yield call("save_recipe", {"recipe": recipe}, "call-save-sourced")
         elif prompt.startswith("save "):
             recipe = {
                 "title": prompt[5:],

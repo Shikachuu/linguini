@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
@@ -131,7 +132,7 @@ def skipped_returns(pending: Sequence[ToolCallPart]) -> list[ToolReturnPart]:
 class ClientAnswer(BaseModel):
     """One answer as the web app sends it."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     header: Annotated[str, Field(max_length=25)]
     selected: Annotated[list[Annotated[str, Field(max_length=50)]], Field(max_length=6)] = []
@@ -156,6 +157,15 @@ def answer_parts(messages: Sequence[UIMessage]) -> list[ToolOutputAvailablePart]
     if not messages or messages[-1].role != "assistant":
         return []
     return [part for part in messages[-1].parts if isinstance(part, ToolOutputAvailablePart) and part.type == PART_TYPE]
+
+
+def printable(text: str) -> str:
+    """Drop format characters such as zero-width joiners, which the question validator refuses.
+
+    Returns:
+        The text without them.
+    """
+    return "".join(c for c in text if unicodedata.category(c) != "Cf" and (c == "\n" or c.isprintable()))
 
 
 @dataclass(frozen=True)
@@ -195,7 +205,7 @@ def parse_answers(
             raise AnswerError("The answer is not in the expected shape") from exc
         answers = []
         for answer in client.answers:
-            custom = redact(answer.custom_answer) if answer.custom_answer is not None else None
+            custom = redact(printable(answer.custom_answer)) if answer.custom_answer is not None else None
             if custom is not None:
                 free_text.append(custom)
             answers.append(AskUserAnswer(header=answer.header, selected=tuple(answer.selected), custom_answer=custom))

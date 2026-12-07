@@ -69,7 +69,7 @@ export class ThreadChat {
         this.#sentAnswers = new Set()
 
         if (isError || isAbort) {
-          if (sentAnswers.size > 0) this.chat.messages = reopenAsks(this.chat.messages, sentAnswers)
+          if (isError && sentAnswers.size > 0) this.chat.messages = reopenAsks(this.chat.messages, sentAnswers)
           this.#returnQueued()
           this.#interrupted = true
 
@@ -148,6 +148,11 @@ export class ThreadChat {
   }
 
   #send(text: string) {
+    if (this.#answered.size > 0) {
+      this.chat.messages = reopenAsks(this.chat.messages, this.#answered)
+      this.#answered = new Set()
+    }
+
     this.#setState({ ...this.#state, startedAt: Date.now() })
     void this.chat.sendMessage({ text })
   }

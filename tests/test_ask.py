@@ -236,3 +236,10 @@ def test_the_kitchen_ask_user_refuses_an_answerer() -> None:
 
     with pytest.raises(UserError, match="defers every question"):
         KitchenAskUser(answerer=answerer)
+
+
+def test_answers_are_trimmed_and_format_characters_dropped(client, home, thread, scripted: Scripted) -> None:
+    chat(client, home, thread, "ask 1")
+    custom = {"answers": [{"header": " Diet ", "custom_answer": "Ve\u200dgan cook \U0001f469\u200d\U0001f373"}]}
+    assert answer(client, home, thread, ("call-ask", custom)).status_code == 200
+    assert [p.content for p in returns_seen(scripted)] == [{"Diet": ["Vegan cook \U0001f469\U0001f373"]}]

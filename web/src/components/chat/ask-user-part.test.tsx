@@ -212,3 +212,49 @@ describe("AskUserPart closing", () => {
     expect(screen.queryByRole("button", { name: "Send answers" })).not.toBeInTheDocument()
   })
 })
+
+describe("AskUserPart form", () => {
+  it("accepts an Other answer alone and drops it when an option is ticked", async () => {
+    renderWithClient(
+      view(
+        asked({
+          type: "tool-ask_user_question",
+          toolCallId: "c1",
+          state: "input-available",
+          input: { questions: [DISH] },
+        }),
+      ),
+    )
+    const other = screen.getByRole("textbox", { name: "Other answer for Dish" })
+    await userEvent.type(other, "Lecsó")
+    expect(screen.getByRole("button", { name: "Send answers" })).toBeEnabled()
+    await userEvent.click(screen.getByRole("checkbox", { name: "Soup" }))
+    expect(other).toHaveValue("")
+    expect(screen.getByRole("checkbox", { name: "Soup" })).toHaveProperty("checked", true)
+  })
+
+  it("reopens a locally answered question when the user types a message instead", async () => {
+    const twoCalls: UIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "dinner?" }] },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          { type: "tool-ask_user_question", toolCallId: "c1", state: "input-available", input: { questions: [DIET] } },
+          { type: "tool-ask_user_question", toolCallId: "c2", state: "input-available", input: { questions: [DISH] } },
+        ],
+      },
+    ]
+
+    const bodies = scripted(() => reply("Fine."))
+    renderWithClient(view(twoCalls))
+    const [first] = screen.getAllByRole("region", { name: "Questions from the assistant" })
+    await userEvent.click(within(first).getByRole("radio", { name: /Vegan/u }))
+    await userEvent.click(within(first).getByRole("button", { name: "Send answers" }))
+    expect(bodies).toHaveLength(0)
+    await userEvent.type(input(), "just pick{Enter}")
+    expect(await screen.findByText("Fine.")).toBeInTheDocument()
+    expect(bodies[0]).toMatchObject({ messages: [{ role: "user", parts: [{ type: "text", text: "just pick" }] }] })
+    expect(within(first).getByText("Not answered")).toBeInTheDocument()
+  })
+})

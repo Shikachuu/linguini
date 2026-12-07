@@ -2,7 +2,7 @@ import { Confirm } from "@/components/confirm"
 import { Button } from "@/components/ui/button"
 
 export const SourceLink = ({ url, title }: { url: string | null; title: string | null }) => {
-  const host = url === null ? null : URL.parse(url)?.hostname
+  const host = url !== null && URL.canParse(url) ? new URL(url).hostname : null
 
   if (url === null || host === undefined || host === null) return null
 

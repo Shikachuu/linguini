@@ -18,6 +18,7 @@ from pydantic_ai.messages import BinaryContent, ModelMessage, ModelRequest, Tool
 from pydantic_ai.ui.vercel_ai.response_types import SourceUrlChunk
 
 from linguini.chat.deps import AgentDeps
+from linguini.chat.redact import redact_text
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +99,6 @@ class LiveWeb:
         return [
             SearchHit(title=str(r.get("title", "")), url=str(r.get("href", "")), snippet=str(r.get("body", "")))
             for r in rows
-            if str(r.get("href", "")).startswith("https://")
         ]
 
     async def fetch(self, url: str) -> WebPage:
@@ -141,6 +141,21 @@ def found_urls(messages: Sequence[ModelMessage]) -> set[str]:
     return found
 
 
+def fetched_urls(messages: Sequence[ModelMessage]) -> set[str]:
+    """URLs of the pages fetch_page read anywhere in this conversation.
+
+    Returns:
+        The URLs.
+    """
+    return {
+        str(part.content.get("url"))
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart) and part.tool_name == "fetch_page" and isinstance(part.content, dict)
+    }
+
+
 def source_id(url: str) -> str:
     """A stable id for a source card.
 
@@ -178,7 +193,7 @@ async def recipe_search(
     except WebError as exc:
         log.error("recipe search failed for run %s: %s", ctx.deps.run_id, exc)
         return SEARCH_UNAVAILABLE
-    hits = [h for h in hits if h["url"].startswith("https://")][:MAX_HITS]
+    hits = [h for h in hits if h["url"].startswith("https://") and redact_text(h["url"]) == h["url"]][:MAX_HITS]
     ctx.deps.web_found.update(h["url"] for h in hits)
     return [SearchHit(title=h["title"][:TITLE_CHARS], url=h["url"], snippet=h["snippet"][:SNIPPET_CHARS]) for h in hits]
 

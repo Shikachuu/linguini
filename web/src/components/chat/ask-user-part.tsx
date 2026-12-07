@@ -23,7 +23,7 @@ const toggle = (question: AskQuestion, choice: Choice, label: string): Choice =>
     ? choice.selected.filter((picked) => picked !== label)
     : [...choice.selected, label]
 
-  return { ...choice, selected }
+  return { selected, other: "" }
 }
 
 const QuestionField = ({
