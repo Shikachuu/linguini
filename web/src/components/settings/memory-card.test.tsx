@@ -70,6 +70,11 @@ const serve = (memories: MemoryOut[], reviews: unknown[] = []) => {
 
       return HttpResponse.json(memory({}))
     }),
+    http.post(`${BASE}/review`, async ({ request }) => {
+      await record(request)
+
+      return HttpResponse.json({ changes: ["Merged: Máté - koriander (like)"], questions: [], skipped: false })
+    }),
     http.post(`${BASE}/reviews/:id/resolve`, async ({ request }) => {
       await record(request)
 
@@ -161,5 +166,16 @@ describe("MemoryCard", () => {
       { method: "POST", path: `/api/households/h1/memories/reviews/${ID.r1}/resolve`, body: { keep: [ID.m1] } },
       { method: "POST", path: `/api/households/h1/memories/${ID.m3}/restore`, body: null },
     ])
+  })
+
+  it("tidies up on request and reports what changed", async () => {
+    const calls = serve([
+      memory({ kind: "like", person: "Máté", value: "coriander", allergen: null }),
+      memory({ id: ID.m2, kind: "like", person: "Máté", value: "koriander", allergen: null }),
+    ])
+
+    renderWithClient(<MemoryCard hid="h1" />)
+    await userEvent.click(await screen.findByRole("button", { name: "Tidy up" }))
+    expect(calls.map((c) => c.path)).toEqual(["/api/households/h1/memories/review"])
   })
 })

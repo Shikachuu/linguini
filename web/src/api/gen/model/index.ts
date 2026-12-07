@@ -60,6 +60,7 @@ export * from './replaceRecipeBody.zod';
 export * from './resolveIn.zod';
 export * from './resolveReviewBody.zod';
 export * from './reviewOut.zod';
+export * from './reviewResultOut.zod';
 export * from './sessionOut.zod';
 export * from './threadDetail.zod';
 export * from './threadIn.zod';

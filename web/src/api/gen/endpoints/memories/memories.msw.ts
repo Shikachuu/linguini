@@ -14,7 +14,8 @@ import type {
 
 import type {
   MemoryOut,
-  ReviewOut
+  ReviewOut,
+  ReviewResultOut
 } from '../../model';
 
 import {
@@ -22,10 +23,11 @@ import {
   getListMemoriesResponseMock,
   getListReviewsResponseMock,
   getRestoreMemoryResponseMock,
+  getReviewMemoriesResponseMock,
   getUpdateMemoryResponseMock
 } from './memories.faker';
 
-export { getListMemoriesResponseMock, getCreateMemoryResponseMock, getUpdateMemoryResponseMock, getRestoreMemoryResponseMock, getListReviewsResponseMock } from './memories.faker';
+export { getListMemoriesResponseMock, getCreateMemoryResponseMock, getUpdateMemoryResponseMock, getRestoreMemoryResponseMock, getReviewMemoriesResponseMock, getListReviewsResponseMock } from './memories.faker';
 
 
 export const getListMemoriesMockHandler = (overrideResponse?: MemoryOut[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<MemoryOut[]> | MemoryOut[]), options?: RequestHandlerOptions) => {
@@ -86,6 +88,18 @@ export const getRestoreMemoryMockHandler = (overrideResponse?: MemoryOut | ((inf
   }, options)
 }
 
+export const getReviewMemoriesMockHandler = (overrideResponse?: ReviewResultOut | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ReviewResultOut> | ReviewResultOut), options?: RequestHandlerOptions) => {
+  return http.post('*/api/households/:householdId/memories/review', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getReviewMemoriesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getListReviewsMockHandler = (overrideResponse?: ReviewOut[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ReviewOut[]> | ReviewOut[]), options?: RequestHandlerOptions) => {
   return http.get('*/api/households/:householdId/memories/reviews', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -113,6 +127,7 @@ export const getMemoriesMock = () => [
   getUpdateMemoryMockHandler(),
   getDeleteMemoryMockHandler(),
   getRestoreMemoryMockHandler(),
+  getReviewMemoriesMockHandler(),
   getListReviewsMockHandler(),
   getResolveReviewMockHandler()
 ]

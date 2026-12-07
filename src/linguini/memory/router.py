@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
 from linguini.auth.sessions import CurrentAuth
-from linguini.db import ReadSession, WriteSession, utcnow
+from linguini.db import Database, ReadSession, WriteSession, get_database, utcnow
 from linguini.households.router import MemberHousehold
 from linguini.memory import service
+from linguini.memory.consolidate import review_household
 from linguini.memory.service import MemoryActor, MemoryIn, MemoryWrite
 from linguini.models import HouseholdMemory, MemoryKind, MemoryRemoval, MemoryReview, MemorySource
 
@@ -52,6 +54,14 @@ class ReviewOut(BaseModel):
     question: str
     memory_ids: list[uuid.UUID]
     created_at: datetime
+
+
+class ReviewResultOut(BaseModel):
+    """What a review of the profile changed and asked."""
+
+    changes: list[str]
+    questions: list[str]
+    skipped: bool
 
 
 class ResolveIn(BaseModel):
@@ -120,6 +130,17 @@ async def restore_memory(
     row = await write.restore(memory_id)
     await write.finish()
     return (await _out(session, [row]))[0]
+
+
+@router.post("/memories/review")
+async def review_memories(
+    household: MemberHousehold, request: Request, db: Annotated[Database, Depends(get_database)]
+) -> ReviewResultOut:
+    """Review the profile now for duplicates and contradictions, as the daily review does."""
+    result = await review_household(db, request.app.state.reviewer, household.id)
+    return ReviewResultOut(
+        changes=[c.message for c in result.changes], questions=result.questions, skipped=result.skipped
+    )
 
 
 @router.get("/memories/reviews")

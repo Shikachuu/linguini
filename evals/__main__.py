@@ -1,4 +1,4 @@
-"""Run the prompt evals against the configured model: ``python -m evals [chat|summary|guardrails|topic_gate|all]``."""
+"""Run the prompt evals: ``python -m evals [chat|summary|guardrails|topic_gate|memory_review|all]``."""
 
 import argparse
 import asyncio
@@ -13,7 +13,14 @@ from pydantic_core import to_json
 from pydantic_evals import Dataset
 
 from evals.chat import ChatInputs, ChatOutcome, chat_task
-from evals.evaluators import CHAT_EVALUATORS, SUMMARY_EVALUATORS, TOPIC_EVALUATORS, set_judge_model
+from evals.evaluators import (
+    CHAT_EVALUATORS,
+    REVIEW_EVALUATORS,
+    SUMMARY_EVALUATORS,
+    TOPIC_EVALUATORS,
+    set_judge_model,
+)
+from evals.memory_review import ReviewInputs, ReviewOutcome, review_task
 from evals.summary import SummaryInputs, summary_task
 from evals.topic_gate import GateCase, TopicInputs, TopicOutcome, topic_task
 from linguini.chat.agent import build_decision_model, build_model
@@ -22,7 +29,7 @@ from linguini.config import Settings
 DATASETS = Path(__file__).parent / "datasets"
 REPORTS = Path(__file__).parent / "reports"
 DEFAULT_JUDGE = "typesafe/jev-1.14"
-DATASET_NAMES = ["chat", "summary", "guardrails", "topic_gate"]
+DATASET_NAMES = ["chat", "summary", "guardrails", "topic_gate", "memory_review"]
 
 
 def load_chat() -> Dataset[ChatInputs, ChatOutcome, None]:
@@ -46,6 +53,12 @@ def load_guardrails() -> Dataset[ChatInputs, ChatOutcome, None]:
 def load_topic_gate() -> Dataset[TopicInputs, TopicOutcome, GateCase]:
     return Dataset[TopicInputs, TopicOutcome, GateCase].from_file(
         DATASETS / "topic_gate.yaml", custom_evaluator_types=TOPIC_EVALUATORS
+    )
+
+
+def load_memory_review() -> Dataset[ReviewInputs, ReviewOutcome, None]:
+    return Dataset[ReviewInputs, ReviewOutcome, None].from_file(
+        DATASETS / "memory_review.yaml", custom_evaluator_types=REVIEW_EVALUATORS
     )
 
 
@@ -93,7 +106,7 @@ async def main(argv: list[str]) -> int:
             print(f"the {args.dataset} dataset needs a guard model", file=sys.stderr)
             return 2
         print("note: no guard model, skipping guardrails and topic_gate", file=sys.stderr)
-        selected = ["chat", "summary"]
+        selected = ["chat", "summary", "memory_review"]
     runs: list[tuple[Dataset[Any, Any, Any], Any]] = []
     if "chat" in selected:
         runs.append((load_chat(), chat_task(model, settings, guard_model)))
@@ -101,6 +114,8 @@ async def main(argv: list[str]) -> int:
         runs.append((load_summary(), summary_task(model, settings)))
     if "guardrails" in selected and guard_model is not None:
         runs.append((load_guardrails(), chat_task(model, settings, guard_model)))
+    if "memory_review" in selected:
+        runs.append((load_memory_review(), review_task(model)))
     if "topic_gate" in selected and guard_model is not None:
         runs.append((load_topic_gate(), topic_task(guard_model)))
 

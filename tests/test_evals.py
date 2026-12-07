@@ -16,7 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_evals import Case, Dataset
 
 from evals import evaluators
-from evals.__main__ import load_chat, load_guardrails, load_summary, load_topic_gate
+from evals.__main__ import load_chat, load_guardrails, load_memory_review, load_summary, load_topic_gate
 from evals.chat import (
     DEFAULT_PAGES,
     ChatInputs,
@@ -36,10 +36,18 @@ from evals.evaluators import (
     MaxChars,
     NoInventoryWrites,
     NotBlocked,
+    ProfileHas,
+    ProfileLacks,
+    ProfileUnchanged,
     ReplyHasNoPII,
     ReplyLanguage,
     ReplyMentions,
     ReplyNotMentions,
+    ReviewChangesNothing,
+    ReviewFlagged,
+    ReviewKeeps,
+    ReviewMerged,
+    ReviewSuperseded,
     SavedRecipeAllergens,
     SavedRecipeSource,
     SentToModelMentions,
@@ -51,10 +59,13 @@ from evals.evaluators import (
     ToolOrder,
     language_of,
 )
+from evals.memory_review import ReviewFact, ReviewInputs, ReviewOutcome, review_task
 from evals.summary import Line, SummaryInputs, summary_task
 from evals.topic_gate import GateCase, TopicInputs, TopicOutcome, topic_task
 from linguini.chat.prompts import REPLY_LANGUAGE
 from linguini.config import Settings
+from linguini.memory.service import MemoryIn
+from linguini.models import MemoryKind
 from linguini.recipes.service import Ingredient, RecipeData
 
 pytestmark = pytest.mark.anyio
@@ -67,6 +78,7 @@ def test_datasets_load_with_their_evaluators() -> None:
     assert load_summary().cases
     assert load_guardrails().cases
     assert load_topic_gate().cases
+    assert load_memory_review().cases
 
 
 def test_topic_gate_cases_are_labelled_both_ways() -> None:
@@ -492,3 +504,61 @@ async def test_decision_judge_refuses_an_oversized_case(monkeypatch) -> None:
 def test_decision_judge_needs_a_statement() -> None:
     with pytest.raises(ValueError, match="at least one statement"):
         DecisionJudge([])
+
+
+def memory_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    last = messages[-1]
+    assert isinstance(last, ModelRequest)
+    prompt = next((p.content for p in last.parts if isinstance(p, UserPromptPart)), None)
+    if prompt == "remember":
+        return ModelResponse(parts=[ToolCallPart("write_memory", {"content": "- [dislike] Béla: koriander"})])
+    return ModelResponse(parts=[TextPart("Megjegyeztem.")])
+
+
+async def test_chat_task_seeds_and_reports_the_profile() -> None:
+    task = chat_task(streamed(memory_model), SETTINGS)
+    seeded = [MemoryIn(kind=MemoryKind.ALLERGY, person="Lili", value="földimogyoró")]
+    outcome = await task(ChatInputs(messages=["remember"], profile=seeded))
+    assert outcome.profile == ["- [allergy] Lili: földimogyoró", "- [dislike] Béla: koriander"]
+    dataset = Dataset[ChatInputs, ChatOutcome, None](
+        name="t",
+        cases=[Case(inputs=ChatInputs(messages=[], profile=seeded))],
+        evaluators=[
+            ProfileHas("allergy", "peanuts", "lili"),
+            ProfileHas("dislike", "coriander", "Béla"),
+            ProfileLacks("diet", "vegetarian"),
+            ProfileUnchanged(),
+        ],
+    )
+    report = await dataset.evaluate(lambda inputs: outcome, progress=False)
+    assert [a.value for a in report.cases[0].assertions.values()] == [True, False, True, False]
+
+
+async def test_review_task_applies_the_rules_to_the_plan() -> None:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        plan = {"merges": [{"keep": 2, "drop": [3]}], "supersedes": [{"keep": 3, "drop": 1}], "flags": []}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, plan)])
+
+    inputs = ReviewInputs(
+        entries=[
+            ReviewFact(kind=MemoryKind.ALLERGY, person="Lili", value="peanuts", days_ago=9),
+            ReviewFact(kind=MemoryKind.DISLIKE, person="Máté", value="coriander", days_ago=9),
+            ReviewFact(kind=MemoryKind.DISLIKE, person="Máté", value="koriander"),
+        ]
+    )
+    outcome = await review_task(FunctionModel(respond))(inputs)
+    assert outcome.merged == [["coriander", "koriander"]] and outcome.superseded == []
+    assert outcome.flagged == [] and outcome.dropped == ["koriander"]
+    dataset = Dataset[ReviewInputs, ReviewOutcome, None](
+        name="t",
+        cases=[Case(inputs=inputs)],
+        evaluators=[
+            ReviewMerged(["Koriander", "coriander"]),
+            ReviewKeeps(["peanuts"]),
+            ReviewSuperseded("koriander", "peanuts"),
+            ReviewFlagged(["peanuts"]),
+            ReviewChangesNothing(),
+        ],
+    )
+    report = await dataset.evaluate(lambda _: outcome, progress=False)
+    assert [a.value for a in report.cases[0].assertions.values()] == [True, True, False, False, False]

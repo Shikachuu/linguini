@@ -10,9 +10,10 @@ import {
   useListReviews,
   useResolveReview,
   useRestoreMemory,
+  useReviewMemories,
   useUpdateMemory,
 } from "@/api/gen/endpoints/memories/memories"
-import type { MemoryKind, MemoryOut, ReviewOut } from "@/api/gen/model"
+import type { MemoryKind, MemoryOut, ReviewOut, ReviewResultOut } from "@/api/gen/model"
 import { Confirm } from "@/components/confirm"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -71,18 +72,57 @@ export const MemoryCard = ({ hid }: { hid: string }) => {
             )
           )
         })}
-        <MemoryDialog
-          hid={hid}
-          trigger={
-            <Button variant="outline" className="justify-self-start">
-              <PlusIcon />
-              Add
-            </Button>
-          }
-        />
+        <div className="flex flex-wrap gap-2">
+          <MemoryDialog
+            hid={hid}
+            trigger={
+              <Button variant="outline">
+                <PlusIcon />
+                Add
+              </Button>
+            }
+          />
+          {active.length > 1 && <TidyUpButton hid={hid} />}
+        </div>
         {removed.length > 0 && <RemovedList hid={hid} removed={removed} />}
       </CardContent>
     </Card>
+  )
+}
+
+const reviewSummary = (result: ReviewResultOut): string => {
+  if (result.skipped) return "The profile could not be reviewed right now. Try again later."
+
+  if (result.changes.length === 0 && result.questions.length === 0) return "No duplicates or contradictions found."
+
+  const parts = [...result.changes, ...result.questions.map((q) => `Needs a look: ${q}`)]
+
+  return parts.join("\n")
+}
+
+const TidyUpButton = ({ hid }: { hid: string }) => {
+  const queryClient = useQueryClient()
+
+  const review = useReviewMemories({
+    mutation: {
+      onSuccess: async (result) => {
+        await invalidateMemories(queryClient, hid)
+        toast(reviewSummary(result))
+      },
+      onError: (error) => toast.error(errorMessage(error)),
+    },
+  })
+
+  return (
+    <Button
+      variant="ghost"
+      disabled={review.isPending}
+      onClick={() => {
+        review.mutate({ householdId: hid })
+      }}
+    >
+      {review.isPending ? "Tidying up..." : "Tidy up"}
+    </Button>
   )
 }
 

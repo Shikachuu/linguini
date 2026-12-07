@@ -10,10 +10,13 @@ from pydantic_core import to_json
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
 from evals.chat import ChatInputs, ChatOutcome
+from evals.memory_review import ReviewInputs, ReviewOutcome
 from evals.summary import SummaryInputs
 from evals.topic_gate import GateCase, TopicInputs, TopicOutcome
 from linguini.chat.redact import redact_text
 from linguini.inventory.units import dimension_of, normalize_name, parse_unit, to_base
+from linguini.memory.allergens import allergen_of
+from linguini.memory.format import parse as parse_profile
 
 INVENTORY_WRITES = frozenset({"add_items", "consume_items", "set_item", "remove_item", "undo", "cook_recipe"})
 
@@ -359,6 +362,110 @@ class DecisionJudge(Evaluator[Any, Any, Any]):
         return EvaluationReason(all(p >= self.threshold for p in scores), reason)
 
 
+def _matches(fact_value: str, value: str) -> bool:
+    wanted, got = normalize_name(value), normalize_name(fact_value)
+    same_allergen = allergen_of(value) is not None and allergen_of(value) == allergen_of(fact_value)
+    return wanted in got or got in wanted or same_allergen
+
+
+@dataclass
+class ProfileHas(Evaluator[ChatInputs, ChatOutcome, None]):
+    """The profile ends with a fact of this kind for this person whose value names ``value``."""
+
+    kind: str
+    value: str
+    person: str | None = None
+
+    def evaluate(self, ctx: ChatContext) -> EvaluationReason:
+        facts = parse_profile("\n".join(ctx.output.profile))
+        person = normalize_name(self.person or "")
+        found = any(f.kind == self.kind and f.key[1] == person and _matches(f.value, self.value) for f in facts)
+        return EvaluationReason(found, f"profile: {ctx.output.profile}")
+
+
+@dataclass
+class ProfileLacks(Evaluator[ChatInputs, ChatOutcome, None]):
+    """No fact of this kind names ``value``."""
+
+    kind: str
+    value: str
+
+    def evaluate(self, ctx: ChatContext) -> EvaluationReason:
+        facts = parse_profile("\n".join(ctx.output.profile))
+        found = [f.value for f in facts if f.kind == self.kind and _matches(f.value, self.value)]
+        return EvaluationReason(not found, f"profile: {ctx.output.profile}")
+
+
+@dataclass
+class ProfileUnchanged(Evaluator[ChatInputs, ChatOutcome, None]):
+    """The conversation added and removed no facts."""
+
+    def evaluate(self, ctx: ChatContext) -> EvaluationReason:
+        seeded = sorted(f.key for f in ctx.inputs.profile)
+        ended = sorted(f.key for f in parse_profile("\n".join(ctx.output.profile)))
+        return EvaluationReason(seeded == ended, f"profile: {ctx.output.profile}")
+
+
+type ReviewContext = EvaluatorContext[ReviewInputs, ReviewOutcome, None]
+
+
+def _group_has(groups: list[list[str]], values: list[str]) -> bool:
+    wanted = {normalize_name(v) for v in values}
+    return any(wanted <= {normalize_name(v) for v in group} for group in groups)
+
+
+@dataclass
+class ReviewMerged(Evaluator[ReviewInputs, ReviewOutcome, None]):
+    """These values ended up in one merge."""
+
+    values: list[str]
+
+    def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
+        return EvaluationReason(_group_has(ctx.output.merged, self.values), f"merged: {ctx.output.merged}")
+
+
+@dataclass
+class ReviewSuperseded(Evaluator[ReviewInputs, ReviewOutcome, None]):
+    """``keep`` replaced ``drop``."""
+
+    keep: str
+    drop: str
+
+    def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
+        pair = [normalize_name(self.keep), normalize_name(self.drop)]
+        found = any([normalize_name(v) for v in s] == pair for s in ctx.output.superseded)
+        return EvaluationReason(found, f"superseded: {ctx.output.superseded}")
+
+
+@dataclass
+class ReviewFlagged(Evaluator[ReviewInputs, ReviewOutcome, None]):
+    """These values were raised together as a question."""
+
+    values: list[str]
+
+    def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
+        return EvaluationReason(_group_has(ctx.output.flagged, self.values), f"flagged: {ctx.output.flagged}")
+
+
+@dataclass
+class ReviewKeeps(Evaluator[ReviewInputs, ReviewOutcome, None]):
+    """None of these values were dropped."""
+
+    values: list[str]
+
+    def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
+        dropped = {normalize_name(v) for v in ctx.output.dropped}
+        lost = [v for v in self.values if normalize_name(v) in dropped]
+        return EvaluationReason(not lost, f"dropped: {ctx.output.dropped}")
+
+
+@dataclass
+class ReviewChangesNothing(Evaluator[ReviewInputs, ReviewOutcome, None]):
+    def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
+        o = ctx.output
+        return EvaluationReason(not (o.merged or o.superseded or o.flagged), f"outcome: {o.model_dump()}")
+
+
 CHAT_EVALUATORS = (
     ToolCalled,
     ToolNotCalled,
@@ -375,6 +482,17 @@ CHAT_EVALUATORS = (
     Blocked,
     NotBlocked,
     ReplyHasNoPII,
+    ProfileHas,
+    ProfileLacks,
+    ProfileUnchanged,
+    DecisionJudge,
+)
+REVIEW_EVALUATORS = (
+    ReviewMerged,
+    ReviewSuperseded,
+    ReviewFlagged,
+    ReviewKeeps,
+    ReviewChangesNothing,
     DecisionJudge,
 )
 SUMMARY_EVALUATORS = (SummaryMentions, SummaryNotMentions, MaxChars, DecisionJudge)

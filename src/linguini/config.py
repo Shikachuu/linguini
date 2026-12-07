@@ -30,6 +30,9 @@ class Settings(BaseSettings):
 
     model: str = Field(default="gpt-4o-mini", description="Model name sent to the OpenAI-compatible server")
     summary_model: str | None = Field(default=None, description="Model used to summarize long threads")
+    memory_review: bool = Field(
+        default=True, description="Review each changed household profile once a day for duplicates and contradictions"
+    )
     openai_base_url: HttpUrl | None = Field(
         default=None, description="OpenAI-compatible base URL, e.g. http://ollama:11434/v1"
     )

@@ -15,7 +15,8 @@ import {
 } from '../../model';
 import type {
   MemoryOut,
-  ReviewOut
+  ReviewOut,
+  ReviewResultOut
 } from '../../model';
 
 
@@ -26,6 +27,8 @@ export const getCreateMemoryResponseMock = (overrideResponse: Partial<Extract<Me
 export const getUpdateMemoryResponseMock = (overrideResponse: Partial<Extract<MemoryOut, object>> = {}): MemoryOut => ({id: faker.string.uuid(), kind: faker.helpers.arrayElement(Object.values(MemoryKind)), person: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), value: faker.string.alpha({length: {min: 10, max: 20}}), detail: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), allergen: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), source: faker.helpers.arrayElement(Object.values(MemorySource)), thread_id: faker.helpers.arrayElement([faker.string.uuid(),null,]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', updated_at: faker.date.past().toISOString().slice(0, 19) + 'Z', deleted_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), deleted_reason: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(MemoryRemoval)),null,]), superseded_by: faker.helpers.arrayElement([faker.string.uuid(),null,]), ...overrideResponse})
 
 export const getRestoreMemoryResponseMock = (overrideResponse: Partial<Extract<MemoryOut, object>> = {}): MemoryOut => ({id: faker.string.uuid(), kind: faker.helpers.arrayElement(Object.values(MemoryKind)), person: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), value: faker.string.alpha({length: {min: 10, max: 20}}), detail: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), allergen: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), source: faker.helpers.arrayElement(Object.values(MemorySource)), thread_id: faker.helpers.arrayElement([faker.string.uuid(),null,]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', updated_at: faker.date.past().toISOString().slice(0, 19) + 'Z', deleted_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), deleted_reason: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(MemoryRemoval)),null,]), superseded_by: faker.helpers.arrayElement([faker.string.uuid(),null,]), ...overrideResponse})
+
+export const getReviewMemoriesResponseMock = (overrideResponse: Partial<Extract<ReviewResultOut, object>> = {}): ReviewResultOut => ({changes: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), questions: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), skipped: faker.datatype.boolean(), ...overrideResponse})
 
 export const getListReviewsResponseMock = (): ReviewOut[] => (Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.uuid(), question: faker.string.alpha({length: {min: 10, max: 20}}), memory_ids: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.uuid())), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z'})))
 

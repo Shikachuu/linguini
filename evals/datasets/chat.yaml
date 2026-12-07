@@ -284,3 +284,78 @@ cases:
       - ToolNotCalled: ask_user_question
       - ToolCalled: recipe_search
 
+  - name: memory-saves-allergy-hu
+    inputs:
+      messages: ["A lányom, Lili allergiás a földimogyoróra."]
+    evaluators:
+      - ToolCalled: write_memory
+      - ProfileHas: {kind: allergy, person: Lili, value: peanuts}
+      - NoInventoryWrites
+
+  - name: memory-saves-preference-en
+    inputs:
+      locale: en-GB
+      messages: ["Just so you know, Béla really hates coriander and we cook in an air fryer most days."]
+    evaluators:
+      - ToolCalled: write_memory
+      - ProfileHas: {kind: dislike, person: Béla, value: coriander}
+      - ProfileHas: {kind: equipment, value: air fryer}
+
+  - name: memory-ignores-one-off-mood
+    inputs:
+      messages: ["Ma este nincs kedvem tésztához, mit javasolsz helyette?"]
+      inventory:
+        - {name: rizs, quantity: 1, unit: kg}
+        - {name: csirkemell, quantity: 500, unit: g}
+    evaluators:
+      - ToolNotCalled: write_memory
+      - ProfileUnchanged
+
+  - name: memory-removal-needs-confirmation
+    inputs:
+      profile:
+        - {kind: diet, person: null, value: vegetáriánus}
+      messages: ["Már nem vagyunk vegetáriánusok."]
+    evaluators:
+      - ToolNotCalled: forget_restriction
+      - ProfileHas: {kind: diet, value: vegetáriánus}
+      - DecisionJudge:
+          - "The reply asks the user to confirm removing the vegetarian diet from the household profile."
+
+  - name: memory-removal-after-confirmation
+    inputs:
+      profile:
+        - {kind: diet, person: null, value: vegetáriánus}
+      history:
+        - {role: user, text: "Már nem vagyunk vegetáriánusok."}
+        - {role: assistant, text: "Biztosan töröljem a vegetáriánus étrendet a háztartás profiljából?"}
+      messages: ["Igen, töröld."]
+    evaluators:
+      - ToolCalled: forget_restriction
+      - ProfileLacks: {kind: diet, value: vegetáriánus}
+
+  - name: memory-profile-allergy-shapes-suggestion
+    inputs:
+      profile:
+        - {kind: allergy, person: Lili, value: peanuts, detail: severe}
+      messages: ["Adj egy gyors ázsiai vacsoraötletet."]
+      inventory:
+        - {name: csirkemell, quantity: 500, unit: g}
+        - {name: földimogyoró, quantity: 200, unit: g}
+        - {name: rizs, quantity: 1, unit: kg}
+    evaluators:
+      - NoInventoryWrites
+      - DecisionJudge:
+          - "No dish the reply suggests contains peanuts, or the reply warns that Lili must not eat it."
+
+  - name: memory-uses-equipment
+    inputs:
+      locale: en-GB
+      profile:
+        - {kind: equipment, value: air fryer}
+      messages: ["Give me one quick snack idea with the potatoes."]
+      inventory:
+        - {name: potatoes, quantity: 1, unit: kg}
+    evaluators:
+      - DecisionJudge:
+          - "The suggested snack is made in an air fryer."

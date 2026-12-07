@@ -25,7 +25,8 @@ import type {
 
 import {
   MemoryOut,
-  ReviewOut
+  ReviewOut,
+  ReviewResultOut
 } from '../../model';
 import type {
   HTTPValidationError,
@@ -510,6 +511,81 @@ export const useRestoreMemory = <TError = ErrorType<HTTPValidationError>,
         TContext
       > => {
       return useMutation(getRestoreMemoryMutationOptions(options), queryClient);
+    }
+    export const getReviewMemoriesUrl = (householdId: string,) => {
+
+
+
+
+  return `/api/households/${householdId}/memories/review`
+}
+
+/**
+ * Review the profile now for duplicates and contradictions, as the daily review does.
+ * @summary Review Memories
+ */
+export const reviewMemories = async (householdId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ReviewResultOut> => {
+
+  return apiFetch<ReviewResultOut>(getReviewMemoriesUrl(householdId),
+  {
+    ...options,
+    method: 'POST'
+
+    ,
+    schema: ReviewResultOut
+  }
+);}
+
+
+
+
+
+export const getReviewMemoriesMutationKey = () => ['reviewMemories'] as const;
+
+export const getReviewMemoriesMutationOptions = <TError = ErrorType<HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewMemories>>, TError,ReviewMemoriesMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviewMemories>>, TError,ReviewMemoriesMutationVariables, TContext> => {
+
+const mutationKey = getReviewMemoriesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviewMemories>>, ReviewMemoriesMutationVariables> = (props) => {
+          const {householdId} = props ?? {};
+
+          return  reviewMemories(householdId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviewMemoriesMutationResult = NonNullable<Awaited<ReturnType<typeof reviewMemories>>>
+
+    export type ReviewMemoriesMutationError = ErrorType<HTTPValidationError>
+    export type ReviewMemoriesMutationVariables = {householdId: string}
+
+    /**
+ * @summary Review Memories
+ */
+export const useReviewMemories = <TError = ErrorType<HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewMemories>>, TError,ReviewMemoriesMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reviewMemories>>,
+        TError,
+        ReviewMemoriesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviewMemoriesMutationOptions(options), queryClient);
     }
     export const getListReviewsUrl = (householdId: string,) => {
 

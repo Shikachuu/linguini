@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ from linguini.households.router import router as households_router
 from linguini.inventory.router import router as inventory_router
 from linguini.kifli.router import router as kifli_router
 from linguini.memory import service as memory
+from linguini.memory.consolidate import build_reviewer, review_loop
 from linguini.memory.router import router as memory_router
 from linguini.models import OAuthState, Run, RunStatus, Session
 from linguini.recipes.router import router as recipes_router
@@ -52,9 +54,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     await app.state.db.run_write(memory.purge)
     app.state.http = httpx.AsyncClient()
     app.state.jwks = JwksCache(app.state.http)
+    review = asyncio.create_task(review_loop(app.state.db, app.state.reviewer)) if settings.memory_review else None
     try:
         yield
     finally:
+        if review is not None:
+            review.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await review
         await app.state.http.aclose()
         await app.state.db.dispose()
         if app.state.tracer_provider is not None:
@@ -127,7 +134,9 @@ def create_app(
     gate = build_gate(gate_model, capabilities) if gate_model else None
     app.state.canary = canary_for(settings)
     app.state.agent = build_agent(chat_model, GuardConfig(app.state.canary, gate), capabilities)
-    app.state.summarizer = build_summarizer(summary_model or _summary_model(settings, chat_model), capabilities)
+    cheap_model = summary_model or _summary_model(settings, chat_model)
+    app.state.summarizer = build_summarizer(cheap_model, capabilities)
+    app.state.reviewer = build_reviewer(cheap_model, capabilities)
     app.state.thread_locks = ThreadLocks()
     app.state.web = web or (LiveWeb() if settings.web_search else None)
     app.add_middleware(GZipMiddleware, minimum_size=1024)

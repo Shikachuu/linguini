@@ -2060,6 +2060,50 @@
         }
       }
     },
+    "/api/households/{household_id}/memories/review": {
+      "post": {
+        "tags": [
+          "memories"
+        ],
+        "summary": "Review Memories",
+        "description": "Review the profile now for duplicates and contradictions, as the daily review does.",
+        "operationId": "review_memories",
+        "parameters": [
+          {
+            "name": "household_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Household Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewResultOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/households/{household_id}/memories/reviews": {
       "get": {
         "tags": [
@@ -3484,6 +3528,36 @@
         ],
         "title": "ReviewOut",
         "description": "A contradiction between memories that a member should settle."
+      },
+      "ReviewResultOut": {
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changes",
+          "questions",
+          "skipped"
+        ],
+        "title": "ReviewResultOut",
+        "description": "What a review of the profile changed and asked."
       },
       "SessionOut": {
         "properties": {
