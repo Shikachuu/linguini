@@ -9,7 +9,7 @@ from pydantic_ai.models.test import TestModel
 
 from linguini.app import create_app
 from linguini.config import Settings
-from linguini.memory.allergens import Allergen, allergen_of, canonical_allergens
+from linguini.memory.allergens import Allergen, allergen_of, allergens_in, canonical_allergens
 
 pytestmark = pytest.mark.usefixtures("providers")
 
@@ -85,11 +85,32 @@ def test_duplicates_ignore_case_and_accents(client: TestClient, home: str) -> No
     assert response.status_code == 409
 
 
-def test_same_allergen_in_other_words_is_one_fact(client: TestClient, home: str) -> None:
-    first = add(client, home, "allergy", "peanuts", "Lili", detail="severe")
-    second = add(client, home, "allergy", "amerikai mogyoró", "Lili", detail="traces too")
-    assert second["id"] == first["id"]
-    assert profile(client, home) == [("allergy", "Lili", "peanuts", "severe; traces too", None)]
+def test_same_allergen_in_other_words_is_a_duplicate(client: TestClient, home: str) -> None:
+    add(client, home, "allergy", "peanuts", "Lili", detail="severe")
+    twin = {"kind": "allergy", "value": "amerikai mogyoró", "person": "Lili"}
+    response = client.post(url(home), json=twin, headers=CSRF_HEADERS)
+    assert response.status_code == 409 and "Lili - peanuts" in response.json()["detail"]
+    sesame = add(client, home, "allergy", "sesame", "Lili")
+    patch = client.patch(url(home, f"/{sesame['id']}"), json={**twin, "value": "peanut"}, headers=CSRF_HEADERS)
+    assert patch.status_code == 409
+
+
+def test_one_allergen_per_entry(client: TestClient, home: str) -> None:
+    body = {"kind": "allergy", "value": "peanuts and sesame", "person": "Lili"}
+    response = client.post(url(home), json=body, headers=CSRF_HEADERS)
+    assert response.status_code == 422 and "one allergen per entry" in response.text
+    add(client, home, "like", "peanut and sesame bar", "Lili")
+
+
+def test_restore_refuses_to_contradict_a_current_entry(client: TestClient, home: str) -> None:
+    dislike = add(client, home, "dislike", "coriander", "Máté")
+    add(client, home, "like", "coriander", "Máté")
+    response = client.post(url(home, f"/{dislike['id']}/restore"), headers=CSRF_HEADERS)
+    assert response.status_code == 409 and "Máté - coriander (like)" in response.json()["detail"]
+    peanuts = add(client, home, "allergy", "peanuts", "Lili")
+    client.delete(url(home, f"/{peanuts['id']}"), headers=CSRF_HEADERS)
+    add(client, home, "allergy", "peanut butter", "Lili")
+    assert client.post(url(home, f"/{peanuts['id']}/restore"), headers=CSRF_HEADERS).status_code == 409
 
 
 def test_like_replaces_dislike_of_the_same_thing(client: TestClient, home: str) -> None:
@@ -204,6 +225,11 @@ def test_household_deletion_and_purge(client: TestClient, home: str, settings: S
 )
 def test_allergen_names(text: str, expected: Allergen | None) -> None:
     assert allergen_of(text) == expected
+
+
+def test_allergens_in_names_every_allergen_once() -> None:
+    assert allergens_in("peanut and sesame bar, more peanuts") == [Allergen.PEANUTS, Allergen.SESAME]
+    assert allergens_in("strawberries") == []
 
 
 def test_canonical_allergens() -> None:

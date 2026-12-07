@@ -255,5 +255,5 @@ def test_recipes_flag_allergens_from_the_household_profile(client: TestClient, h
 
 
 def test_recipe_allergens_are_mapped_to_codes(client: TestClient, home: str) -> None:
-    recipe = save(client, home, allergens=["Wheat", "TEJ", "kiwi"])
-    assert recipe["allergens"] == ["dairy", "gluten", "kiwi"] and recipe["conflicts"] == []
+    recipe = save(client, home, allergens=["Wheat", "TEJ", "kiwi", "milk and eggs"])
+    assert recipe["allergens"] == ["dairy", "egg", "gluten", "kiwi"] and recipe["conflicts"] == []

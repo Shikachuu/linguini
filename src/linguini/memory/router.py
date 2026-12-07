@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -17,6 +17,7 @@ from linguini.memory.consolidate import review_household
 from linguini.memory.service import MemoryActor, MemoryIn, MemoryWrite
 from linguini.models import HouseholdMemory, MemoryKind, MemoryRemoval, MemoryReview, MemorySource
 
+MANUAL_REVIEW_GAP = timedelta(minutes=1)
 router = APIRouter(prefix="/api/households/{household_id}", tags=["memories"])
 
 
@@ -136,7 +137,14 @@ async def restore_memory(
 async def review_memories(
     household: MemberHousehold, request: Request, db: Annotated[Database, Depends(get_database)]
 ) -> ReviewResultOut:
-    """Review the profile now for duplicates and contradictions, as the daily review does."""
+    """Review the profile now for duplicates and contradictions, as the daily review does.
+
+    Raises:
+        HTTPException: 429 when the profile was reviewed less than a minute ago.
+    """
+    attempted = household.memories_attempted_at
+    if attempted is not None and utcnow() - attempted < MANUAL_REVIEW_GAP:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "The profile was just reviewed; try again in a minute.")
     result = await review_household(db, request.app.state.reviewer, household.id)
     return ReviewResultOut(
         changes=[c.message for c in result.changes], questions=result.questions, skipped=result.skipped

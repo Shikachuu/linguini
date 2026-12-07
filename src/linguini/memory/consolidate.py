@@ -21,7 +21,16 @@ from sqlmodel import col, select
 from linguini.chat.prompts import MEMORY_REVIEW_SPEC, REVIEW_INPUT, ReviewEntry, ReviewInput
 from linguini.db import Database, utcnow
 from linguini.memory import service
-from linguini.memory.service import Change, MemoryActor, MemoryIn, MemoryWrite, describe, is_safety
+from linguini.memory.service import (
+    Change,
+    MemoryActor,
+    MemoryIn,
+    MemoryWrite,
+    describe,
+    is_safety,
+    join_details,
+    key_of,
+)
 from linguini.models import Household, HouseholdMemory, MemoryChange, MemoryRemoval, MemoryReview, MemorySource
 
 log = logging.getLogger(__name__)
@@ -110,12 +119,21 @@ def _covers(keep: HouseholdMemory, other: HouseholdMemory) -> bool:
     return keep.kind == other.kind and keep.person_normalized in {other.person_normalized, ""}
 
 
+def _same_safety_fact(keep: HouseholdMemory, other: HouseholdMemory) -> bool:
+    if keep.person_normalized != other.person_normalized:
+        return False
+    if keep.allergen is not None or other.allergen is not None:
+        return keep.allergen == other.allergen
+    return keep.value_normalized == other.value_normalized
+
+
 def apply_plan(entries: Sequence[HouseholdMemory], plan: ReviewPlan) -> Decision:
     """Check a proposed plan against the rules; the model only proposes.
 
-    A merge needs one kind and the same person, or a kept entry for everyone; a merge of safety facts keeps its own
-    value and gains every detail. A supersede needs a newer kept entry and never drops a safety fact; otherwise it
-    becomes a flag. Each entry takes part in at most one change.
+    A merge needs one kind and the same person, or a kept entry for everyone. A merge of safety facts also needs the
+    same person and the same allergen, or the same value; it keeps its own value and gains every detail, and
+    otherwise becomes a flag. A supersede needs a newer kept entry for the same person or everyone and never drops a
+    safety fact; otherwise it becomes a flag. Each entry takes part in at most one change.
 
     Returns:
         The allowed operations and the reasons for the rejected ones.
@@ -141,17 +159,25 @@ def apply_plan(entries: Sequence[HouseholdMemory], plan: ReviewPlan) -> Decision
         if not all(_covers(keep, d) for d in drops):
             decision.rejected.append(f"merge: entry {merge.keep} cannot absorb entries {merge.drop}")
             continue
+        if is_safety(keep) and not all(_same_safety_fact(keep, d) for d in drops):
+            listed = "; ".join(describe(r) for r in rows)
+            decision.flags.append((rows, f"Are these one restriction or different ones: {listed}?"))
+            continue
         used.update([merge.keep, *merge.drop])
-        details = "; ".join(dict.fromkeys(d for d in [keep.detail, *(d.detail for d in drops)] if d)) or None
+        details = join_details(keep.detail, *(d.detail for d in drops))
         if is_safety(keep):
             decision.merges.append((keep, drops, None, details))
         else:
-            decision.merges.append((keep, drops, merge.value, merge.detail if merge.detail is not None else details))
+            detail = join_details(merge.detail) if merge.detail is not None else details
+            decision.merges.append((keep, drops, merge.value, detail))
     for supersede in plan.supersedes:
         rows = resolve([supersede.keep, supersede.drop], "supersede")
         if rows is None:
             continue
         keep, drop = rows
+        if keep.person_normalized not in {drop.person_normalized, ""}:
+            decision.rejected.append(f"supersede: entry {supersede.keep} is about someone else than {supersede.drop}")
+            continue
         if is_safety(drop) or keep.created_at <= drop.created_at:
             question = supersede.reason or f"Is {describe(drop)} still true, given {describe(keep)}?"
             decision.flags.append(([keep, drop], question))
@@ -174,16 +200,28 @@ class ReviewResult:
     skipped: bool = False
 
 
+def _merged_fact(
+    keep: HouseholdMemory, drops: list[HouseholdMemory], value: str | None, detail: str | None
+) -> MemoryIn:
+    try:
+        data = MemoryIn(kind=keep.kind, person=keep.person, value=value or keep.value, detail=detail)
+    except ValidationError:
+        data = MemoryIn(kind=keep.kind, person=keep.person, value=keep.value, detail=detail)
+    if data.key != key_of(keep) and any(data.key == key_of(d) for d in drops):
+        data = data.model_copy(update={"value": keep.value})
+    return data
+
+
 async def _apply(write: MemoryWrite, decision: Decision) -> None:
     for keep, drops, value, detail in decision.merges:
+        data = _merged_fact(keep, drops, value, detail)
         for drop in drops:
             await write.forget(drop.id, MemoryRemoval.MERGED, superseded_by=keep.id)
-        if value is not None or detail != keep.detail:
+        if data.value != keep.value or data.detail != keep.detail:
             try:
-                data = MemoryIn(kind=keep.kind, person=keep.person, value=value or keep.value, detail=detail)
                 await write.update(keep.id, data)
-            except (ValidationError, HTTPException) as exc:
-                log.info("review left entry %s unchanged: %s", keep.id, exc)
+            except HTTPException as exc:
+                log.warning("review kept entry %s as it was: %s", keep.id, exc.detail)
     for keep, drop in decision.supersedes:
         await write.forget(drop.id, MemoryRemoval.SUPERSEDED, superseded_by=keep.id)
 
@@ -236,7 +274,7 @@ async def review_household(db: Database, reviewer: Agent[None, ReviewPlan], hous
         rows = {r.id: r for r in await write.active()}
         decision = apply_plan([rows[e.id] for e in entries], plan)
         for reason in decision.rejected:
-            log.info("review of household %s rejected a proposal: %s", household_id, reason)
+            log.warning("review of household %s rejected a proposal: %s", household_id, reason)
         await _apply(write, decision)
         await write.finish()
         questions = await _add_reviews(session, household_id, decision.flags)
@@ -300,6 +338,7 @@ async def review_loop(db: Database, reviewer: Agent[None, ReviewPlan]) -> None:
     while True:
         await asyncio.sleep(CHECK_EVERY.total_seconds())
         try:
+            await db.run_write(service.purge)
             await review_due(db, reviewer)
         except Exception:
             log.exception("the memory review pass failed")

@@ -17,18 +17,19 @@ from pydantic_ai_harness.memory import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from linguini.db import Database
+from linguini.inventory.units import normalize_name
 from linguini.memory import service
 from linguini.memory.allergens import allergen_of
 from linguini.memory.format import FormatError, parse, render
-from linguini.memory.service import MemoryActor, MemoryIn, MemoryWrite, describe, is_safety, key_of
-from linguini.models import HouseholdMemory, MemoryOperationReceipt, MemorySource
+from linguini.memory.service import MemoryActor, MemoryIn, MemoryWrite, describe, is_safety, join_details, key_of
+from linguini.models import HouseholdMemory, MemoryKind, MemoryOperationReceipt, MemorySource
 
 FILENAME = "MEMORY.md"
 AGENT_NAME = "main"
 SAFETY_REMOVAL = (
     "MEMORY.md was not changed: removing or changing an allergy, intolerance or diet ({facts}) needs the user's "
-    "explicit confirmation. Ask the user, then call forget_restriction; to change only the detail, keep the "
-    "kind, who and value as they are."
+    "explicit confirmation, and so does removing words from its detail. Ask the user, then call forget_restriction "
+    "and write the corrected line; adding to a detail needs no confirmation."
 )
 
 
@@ -57,12 +58,12 @@ def _actor(metadata: Mapping[str, str] | None) -> MemoryActor:
     )
 
 
-def _kept_by_allergen(row: HouseholdMemory, facts: list[MemoryIn]) -> bool:
-    """Whether an edited line still names the same allergen for the same person, such as peanuts and peanut.
+def _keeps_detail(row: HouseholdMemory, detail: str | None) -> bool:
+    new = normalize_name(detail or "")
+    return all(normalize_name(piece) in new for piece in (row.detail or "").split("; ") if piece)
 
-    Returns:
-        True when the fact is kept under another wording.
-    """
+
+def _kept_by_allergen(row: HouseholdMemory, facts: list[MemoryIn]) -> bool:
     if row.allergen is None:
         return False
     return any(
@@ -182,10 +183,17 @@ class HouseholdMemoryStore:
 
     @staticmethod
     async def _apply(write: MemoryWrite, current: list[HouseholdMemory], facts: list[MemoryIn]) -> None:
-        wanted = {f.key: f for f in facts}
+        wanted: dict[tuple[MemoryKind, str, str], MemoryIn] = {}
+        for fact in facts:
+            if (seen := wanted.get(fact.key)) is not None:
+                fact = fact.model_copy(update={"detail": join_details(seen.detail, fact.detail)})
+            wanted[fact.key] = fact
         existing = {key_of(r): r for r in current}
         removed = [r for k, r in existing.items() if k not in wanted and not _kept_by_allergen(r, facts)]
-        if blocked := [r for r in removed if is_safety(r)]:
+        weakened = [
+            r for k, r in existing.items() if k in wanted and is_safety(r) and not _keeps_detail(r, wanted[k].detail)
+        ]
+        if blocked := [r for r in removed if is_safety(r)] + weakened:
             raise ModelRetry(SAFETY_REMOVAL.format(facts=", ".join(describe(r) for r in blocked)))
         for row in removed:
             await write.forget(row.id)

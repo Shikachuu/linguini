@@ -135,21 +135,38 @@ _LOOKUP: dict[str, Allergen] = {normalize_name(word): code for code, words in _W
 _LONGEST = max(len(word.split()) for word in _LOOKUP)
 
 
-def allergen_of(text: str) -> Allergen | None:
-    """The allergen a word or phrase names, such as ``Allergen.PEANUTS`` for ``peanut butter``.
+def allergens_in(text: str) -> list[Allergen]:
+    """Every allergen a word or phrase names, such as peanuts and sesame for ``peanut and sesame bar``.
 
-    Longer phrases win, so ``amerikai mogyoró`` is a peanut, not a tree nut.
+    At each position the longest phrase wins, so ``amerikai mogyoró`` is a peanut, not a tree nut.
+
+    Returns:
+        The allergens in the order the text names them, without repeats.
+    """
+    words = normalize_name(text).split()
+    found: list[Allergen] = []
+    start = 0
+    while start < len(words):
+        for size in range(min(_LONGEST, len(words) - start), 0, -1):
+            code = _LOOKUP.get(" ".join(words[start : start + size]))
+            if code is not None:
+                if code not in found:
+                    found.append(code)
+                start += size
+                break
+        else:
+            start += 1
+    return found
+
+
+def allergen_of(text: str) -> Allergen | None:
+    """The first allergen a word or phrase names.
 
     Returns:
         The allergen, or None when the text names none.
     """
-    words = normalize_name(text).split()
-    for size in range(min(_LONGEST, len(words)), 0, -1):
-        for start in range(len(words) - size + 1):
-            phrase = " ".join(words[start : start + size])
-            if found := _LOOKUP.get(phrase):
-                return found
-    return None
+    found = allergens_in(text)
+    return found[0] if found else None
 
 
 def canonical_allergens(values: Iterable[str]) -> list[str]:
@@ -162,6 +179,6 @@ def canonical_allergens(values: Iterable[str]) -> list[str]:
     for value in values:
         if not value.strip():
             continue
-        found = allergen_of(value)
-        out.add(found.value if found else value.strip().lower()[:40])
+        found = [a.value for a in allergens_in(value)]
+        out.update(found or [value.strip().lower()[:40]])
     return sorted(out)

@@ -522,6 +522,9 @@ export const useRestoreMemory = <TError = ErrorType<HTTPValidationError>,
 
 /**
  * Review the profile now for duplicates and contradictions, as the daily review does.
+ *
+ * Raises:
+ *     HTTPException: 429 when the profile was reviewed less than a minute ago.
  * @summary Review Memories
  */
 export const reviewMemories = async (householdId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ReviewResultOut> => {

@@ -200,3 +200,44 @@ async def _user(db: Database) -> uuid.UUID:
         session.add(user)
         await session.commit()
         return user.id
+
+
+async def test_safety_details_only_grow_without_confirmation(
+    db: Database, home: uuid.UUID, store: HouseholdMemoryStore
+) -> None:
+    await seed(db, home, PEANUTS)
+    current = await store.read(store.path, max_chars=65_536)
+    assert current is not None
+    with pytest.raises(ModelRetry, match="removing words from its detail"):
+        await store.write(store.path, current.content.replace(" (severe)", ""), expected_version=current.version)
+    appended = current.content + "- [allergy] Lili: peanuts\n- [allergy] Lili: amerikai mogyoró (traces too)\n"
+    await store.write(store.path, appended, expected_version=current.version)
+    assert await lines(store) == ["- [allergy] Lili: peanuts (severe; traces too)"]
+
+
+async def test_saving_a_removed_fact_again_restores_it(db: Database, home: uuid.UUID) -> None:
+    await seed(db, home, FRYER.model_copy(update={"detail": "basket"}))
+    async with db.write_lock, db.write_session() as session:
+        write = MemoryWrite(session, home, MemoryActor(MemorySource.MANUAL))
+        row = (await write.active())[0]
+        await write.forget(row.id)
+        await write.finish()
+        again = MemoryWrite(session, home, MemoryActor(MemorySource.MANUAL))
+        restored = await again.upsert(FRYER)
+        await again.finish()
+        await session.commit()
+    assert restored.id == row.id and restored.detail == "basket" and restored.deleted_reason is None
+    assert [c.action.value for c in again.changes] == ["restore"]
+
+
+async def test_a_receipt_from_another_household_conflicts(db: Database, home: uuid.UUID) -> None:
+    operation = MemoryOperation("op-shared", "f")
+    await HouseholdMemoryStore(db, home).write(
+        memory_path(home), "- [like] everyone: soup\n", expected_version=None, operation=operation
+    )
+    async with db.write_lock, db.write_session() as session:
+        other = Household(name="Other")
+        session.add(other)
+        await session.commit()
+    with pytest.raises(MemoryOperationConflictError):
+        await HouseholdMemoryStore(db, other.id).get_operation(operation)

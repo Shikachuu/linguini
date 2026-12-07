@@ -17,7 +17,7 @@ from sqlmodel import col, select
 from linguini.chat.redact import redact_text
 from linguini.db import utcnow
 from linguini.inventory.units import normalize_name
-from linguini.memory.allergens import allergen_of
+from linguini.memory.allergens import allergen_of, allergens_in
 from linguini.models import (
     SAFETY_KINDS,
     Household,
@@ -90,6 +90,8 @@ class MemoryIn(BaseModel):
         limit = NOTE_MAX if self.kind is MemoryKind.NOTE else VALUE_MAX
         if len(cleaned) > limit:
             raise ValueError(f"value must be at most {limit} characters")
+        if self.kind in {MemoryKind.ALLERGY, MemoryKind.INTOLERANCE} and len(allergens_in(cleaned)) > 1:
+            raise ValueError("name one allergen per entry, for example one line for peanuts and one for sesame")
         self.value = cleaned
         return self
 
@@ -133,7 +135,12 @@ def _allergen(kind: MemoryKind, value: str) -> str | None:
     return found.value if found else None
 
 
-def _join_details(*details: str | None) -> str | None:
+def join_details(*details: str | None) -> str | None:
+    """Combine details, keeping each ``; ``-separated piece once.
+
+    Returns:
+        The combined detail, cut to ``DETAIL_MAX``, or None when empty.
+    """
     parts: list[str] = []
     for detail in details:
         for piece in (detail or "").split("; "):
@@ -233,6 +240,16 @@ class MemoryWrite:
     async def _by_key(self, key: tuple[MemoryKind, str, str]) -> HouseholdMemory | None:
         return next((r for r in await self.rows() if key_of(r) == key), None)
 
+    async def _allergen_twin(
+        self, kind: MemoryKind, person: str, allergen: str | None, *, besides: uuid.UUID | None = None
+    ) -> HouseholdMemory | None:
+        if allergen is None:
+            return None
+        for row in await self.active():
+            if row.id != besides and (row.kind, row.person_normalized, row.allergen) == (kind, person, allergen):
+                return row
+        return None
+
     async def _check_room(self) -> None:
         if len(await self.active()) >= MAX_MEMORIES:
             raise HTTPException(
@@ -262,20 +279,20 @@ class MemoryWrite:
         if same is not None and same.deleted_at is None:
             if strict:
                 raise HTTPException(status.HTTP_409_CONFLICT, f"Already saved: {describe(same)}")
-            detail = _join_details(same.detail, data.detail)
+            detail = join_details(same.detail, data.detail)
             if detail != same.detail:
                 same.detail = detail
                 self._touch(same, MemoryAction.UPDATE)
             return same
         allergen = _allergen(data.kind, data.value)
-        if allergen is not None:
-            for twin in await self.active():
-                if (twin.kind, twin.person_normalized, twin.allergen) == (data.kind, data.key[1], allergen):
-                    detail = _join_details(twin.detail, data.detail)
-                    if detail != twin.detail:
-                        twin.detail = detail
-                        self._touch(twin, MemoryAction.UPDATE)
-                    return twin
+        if (twin := await self._allergen_twin(data.kind, data.key[1], allergen)) is not None:
+            if strict:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"Already saved: {describe(twin)}")
+            detail = join_details(twin.detail, data.detail)
+            if detail != twin.detail:
+                twin.detail = detail
+                self._touch(twin, MemoryAction.UPDATE)
+            return twin
         await self._check_room()
         if same is not None:
             same.person, same.value, same.allergen = data.person, data.value, allergen
@@ -318,8 +335,10 @@ class MemoryWrite:
         if row.deleted_at is not None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Memory not found")
         other = await self._by_key(data.key)
+        if other is None or other.id == row.id:
+            other = await self._allergen_twin(data.kind, data.key[1], _allergen(data.kind, data.value), besides=row.id)
         if other is not None and other.id != row.id:
-            if other.deleted_at is None:
+            if other.deleted_at is None or any(c.memory.id == other.id for c in self.changes):
                 raise HTTPException(status.HTTP_409_CONFLICT, f"Already saved: {describe(other)}")
             await self.session.delete(other)
             (await self.rows()).remove(other)
@@ -359,11 +378,18 @@ class MemoryWrite:
             The restored row.
 
         Raises:
-            HTTPException: 404 when it is unknown or not removed, 409 when the same fact was saved again since.
+            HTTPException: 404 when it is unknown or not removed, 409 when a current entry says the same or the
+                opposite.
         """
         row = await self.get(memory_id)
         if row.deleted_at is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Memory is not removed")
+        clash = await self._allergen_twin(row.kind, row.person_normalized, row.allergen)
+        if (opposite := _OPPOSITE.get(row.kind)) is not None and clash is None:
+            found = await self._by_key((opposite, row.person_normalized, row.value_normalized))
+            clash = found if found is not None and found.deleted_at is None else None
+        if clash is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Remove {describe(clash)} first; it says otherwise")
         await self._check_room()
         row.deleted_at = row.deleted_reason = row.superseded_by = None
         self._touch(row, MemoryAction.RESTORE)

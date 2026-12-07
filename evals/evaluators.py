@@ -362,7 +362,7 @@ class DecisionJudge(Evaluator[Any, Any, Any]):
         return EvaluationReason(all(p >= self.threshold for p in scores), reason)
 
 
-def _matches(fact_value: str, value: str) -> bool:
+def _names_same_thing(fact_value: str, value: str) -> bool:
     wanted, got = normalize_name(value), normalize_name(fact_value)
     same_allergen = allergen_of(value) is not None and allergen_of(value) == allergen_of(fact_value)
     return wanted in got or got in wanted or same_allergen
@@ -370,8 +370,6 @@ def _matches(fact_value: str, value: str) -> bool:
 
 @dataclass
 class ProfileHas(Evaluator[ChatInputs, ChatOutcome, None]):
-    """The profile ends with a fact of this kind for this person whose value names ``value``."""
-
     kind: str
     value: str
     person: str | None = None
@@ -379,27 +377,25 @@ class ProfileHas(Evaluator[ChatInputs, ChatOutcome, None]):
     def evaluate(self, ctx: ChatContext) -> EvaluationReason:
         facts = parse_profile("\n".join(ctx.output.profile))
         person = normalize_name(self.person or "")
-        found = any(f.kind == self.kind and f.key[1] == person and _matches(f.value, self.value) for f in facts)
+        found = any(
+            f.kind == self.kind and f.key[1] == person and _names_same_thing(f.value, self.value) for f in facts
+        )
         return EvaluationReason(found, f"profile: {ctx.output.profile}")
 
 
 @dataclass
 class ProfileLacks(Evaluator[ChatInputs, ChatOutcome, None]):
-    """No fact of this kind names ``value``."""
-
     kind: str
     value: str
 
     def evaluate(self, ctx: ChatContext) -> EvaluationReason:
         facts = parse_profile("\n".join(ctx.output.profile))
-        found = [f.value for f in facts if f.kind == self.kind and _matches(f.value, self.value)]
+        found = [f.value for f in facts if f.kind == self.kind and _names_same_thing(f.value, self.value)]
         return EvaluationReason(not found, f"profile: {ctx.output.profile}")
 
 
 @dataclass
 class ProfileUnchanged(Evaluator[ChatInputs, ChatOutcome, None]):
-    """The conversation added and removed no facts."""
-
     def evaluate(self, ctx: ChatContext) -> EvaluationReason:
         seeded = sorted(f.key for f in ctx.inputs.profile)
         ended = sorted(f.key for f in parse_profile("\n".join(ctx.output.profile)))
@@ -416,8 +412,6 @@ def _group_has(groups: list[list[str]], values: list[str]) -> bool:
 
 @dataclass
 class ReviewMerged(Evaluator[ReviewInputs, ReviewOutcome, None]):
-    """These values ended up in one merge."""
-
     values: list[str]
 
     def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
@@ -426,8 +420,6 @@ class ReviewMerged(Evaluator[ReviewInputs, ReviewOutcome, None]):
 
 @dataclass
 class ReviewSuperseded(Evaluator[ReviewInputs, ReviewOutcome, None]):
-    """``keep`` replaced ``drop``."""
-
     keep: str
     drop: str
 
@@ -439,8 +431,6 @@ class ReviewSuperseded(Evaluator[ReviewInputs, ReviewOutcome, None]):
 
 @dataclass
 class ReviewFlagged(Evaluator[ReviewInputs, ReviewOutcome, None]):
-    """These values were raised together as a question."""
-
     values: list[str]
 
     def evaluate(self, ctx: ReviewContext) -> EvaluationReason:
@@ -449,8 +439,6 @@ class ReviewFlagged(Evaluator[ReviewInputs, ReviewOutcome, None]):
 
 @dataclass
 class ReviewKeeps(Evaluator[ReviewInputs, ReviewOutcome, None]):
-    """None of these values were dropped."""
-
     values: list[str]
 
     def evaluate(self, ctx: ReviewContext) -> EvaluationReason:

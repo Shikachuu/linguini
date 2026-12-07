@@ -2066,7 +2066,7 @@
           "memories"
         ],
         "summary": "Review Memories",
-        "description": "Review the profile now for duplicates and contradictions, as the daily review does.",
+        "description": "Review the profile now for duplicates and contradictions, as the daily review does.\n\nRaises:\n    HTTPException: 429 when the profile was reviewed less than a minute ago.",
         "operationId": "review_memories",
         "parameters": [
           {
