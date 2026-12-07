@@ -9,6 +9,11 @@ describe("SourceLink", () => {
     expect(container.innerHTML).toBe("")
   })
 
+  it("renders nothing for a stored url that does not parse", () => {
+    const { container } = render(<SourceLink url="not a url" title="Lecsó" />)
+    expect(container.innerHTML).toBe("")
+  })
+
   it("asks before opening the source page in a new tab", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     render(<SourceLink url="https://receptek.test/lecso" title={null} />)

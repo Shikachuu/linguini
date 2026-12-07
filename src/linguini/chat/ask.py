@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import RunContext
+from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AgentToolset
@@ -58,10 +59,17 @@ def _kitchen_tool(ctx: RunContext[AgentDeps], tool_defs: list[ToolDefinition]) -
 
 @dataclass(kw_only=True)
 class KitchenAskUser(AskUser[AgentDeps]):
-    """``AskUser`` with kitchen wording instead of the coding-agent defaults; build it with ``answerer=None``.
+    """``AskUser`` with kitchen wording instead of the coding-agent defaults."""
 
-    The chat instructions say when to ask, so this adds no instructions of its own.
-    """
+    def __post_init__(self) -> None:
+        """Refuse an answerer: the web app answers in a later request, so every question must defer.
+
+        Raises:
+            UserError: when an answerer is given.
+        """
+        super().__post_init__()
+        if self.answerer is not None:
+            raise UserError("KitchenAskUser defers every question; pass answerer=None.")
 
     def get_instructions(self) -> None:
         """The chat instructions cover when to ask."""

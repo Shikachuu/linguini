@@ -117,6 +117,57 @@ describe("AskUserPart", () => {
     expect(within(form).getByText("Lecsó")).toBeInTheDocument()
   })
 
+  it("answers a second question that arrives in the same assistant message", async () => {
+    const bodies = scripted(
+      () => ask([DIET]),
+      () =>
+        sse(
+          { type: "start" },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: "One more:" },
+          { type: "text-end", id: "t" },
+          {
+            type: "tool-input-available",
+            toolCallId: "c2",
+            toolName: "ask_user_question",
+            input: { questions: [DISH] },
+          },
+          { type: "finish" },
+        ),
+      () => reply("Soup it is."),
+    )
+
+    renderWithClient(view())
+    await userEvent.type(input(), "dinner?{Enter}")
+    await userEvent.click(await screen.findByRole("radio", { name: /Vegan/u }))
+    await userEvent.click(screen.getByRole("button", { name: "Send answers" }))
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Soup" }))
+    await userEvent.click(screen.getByRole("button", { name: "Send answers" }))
+
+    expect(await screen.findByText("Soup it is.")).toBeInTheDocument()
+    expect(bodies).toHaveLength(3)
+    expect(bodies[2]).toMatchObject({
+      messages: [{ parts: [{ toolCallId: "c2", output: { answers: [{ header: "Dish", selected: ["Soup"] }] } }] }],
+    })
+    expect(bodies[2]).not.toMatchObject({ messages: [{ parts: [{ toolCallId: "c1" }] }] })
+  })
+})
+
+describe("AskUserPart closing", () => {
+  it("reopens the form when the server rejects the answer", async () => {
+    const bodies = scripted(
+      () => ask([DIET]),
+      () => HttpResponse.json({ detail: "The answer is not in the expected shape" }, { status: 422 }),
+    )
+
+    renderWithClient(view())
+    await userEvent.type(input(), "dinner?{Enter}")
+    await userEvent.click(await screen.findByRole("radio", { name: /Vegan/u }))
+    await userEvent.click(screen.getByRole("button", { name: "Send answers" }))
+    expect(await screen.findByRole("button", { name: "Send answers" })).toBeInTheDocument()
+    expect(bodies).toHaveLength(2)
+  })
+
   it("lets the user skip the questions", async () => {
     const bodies = scripted(
       () => ask([DIET]),

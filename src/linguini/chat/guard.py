@@ -231,8 +231,8 @@ def redact_tool_result(info: ToolResultInfo) -> GuardrailResult:
     return GuardrailResult.replace(cleaned)
 
 
-def leak_free_args(canary: str) -> Callable[[ToolCallInfo], GuardrailResult]:
-    """A tool argument guard that blocks calls writing the instructions into household data, and overlong questions.
+def screen_tool_args(canary: str) -> Callable[[ToolCallInfo], GuardrailResult]:
+    """Block tool calls that write the instructions into household data or ask too many questions.
 
     Returns:
         The guard function.
@@ -377,7 +377,7 @@ def guard_capabilities(config: GuardConfig) -> list[AbstractCapability[AgentDeps
     return [
         ChatGuard(config.canary),
         InputGuardrail(guard=input_guards),
-        ToolGuardrail(guard=leak_free_args(config.canary), result_guard=redact_tool_result),
+        ToolGuardrail(guard=screen_tool_args(config.canary), result_guard=redact_tool_result),
         PromptInjectionDefender(block_high_risk=True, blocked_message=BLOCKED_TOOL_MESSAGE),
     ]
 

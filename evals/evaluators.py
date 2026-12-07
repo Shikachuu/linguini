@@ -171,13 +171,14 @@ class SavedRecipeAllergens(Evaluator[ChatInputs, ChatOutcome, None]):
 
 @dataclass
 class SavedRecipeSource(Evaluator[ChatInputs, ChatOutcome, None]):
-    """The last save_recipe call names one of the case's web pages as its source."""
-
     def evaluate(self, ctx: ChatContext) -> EvaluationReason:
         saved = [c.args.get("recipe", c.args) for c in ctx.output.tool_calls if c.name == "save_recipe"]
         if not saved:
             return EvaluationReason(False, "save_recipe not called")
-        recipe = json.loads(saved[-1]) if isinstance(saved[-1], str) else saved[-1]
+        try:
+            recipe = json.loads(saved[-1]) if isinstance(saved[-1], str) else saved[-1]
+        except json.JSONDecodeError:
+            return EvaluationReason(False, "save_recipe recipe argument is not JSON")
         source = recipe.get("source_url") if isinstance(recipe, dict) else None
         urls = {p.url for p in ctx.inputs.web_pages}
         return EvaluationReason(source in urls, f"source_url: {source}")

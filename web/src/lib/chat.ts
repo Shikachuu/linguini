@@ -46,13 +46,18 @@ type RequestPart =
   | { type: "text"; text: string }
   | { type: string; toolCallId: string; state: "output-available"; input: Record<string, never>; output: unknown }
 
-export const chatRequestBody = (id: string, messages: UIMessage[]) => {
+export const chatRequestBody = (id: string, messages: UIMessage[], answered: ReadonlySet<string> = new Set()) => {
   const last = messages.at(-1)
 
   const parts = (last?.parts ?? []).flatMap((part): RequestPart[] => {
     if (part.type === "text" && last?.role === "user") return [{ type: "text", text: part.text }]
 
-    if (last?.role === "assistant" && isAskPart(part) && part.state === "output-available") {
+    if (
+      last?.role === "assistant" &&
+      isAskPart(part) &&
+      part.state === "output-available" &&
+      answered.has(part.toolCallId)
+    ) {
       return [{ type: part.type, toolCallId: part.toolCallId, state: part.state, input: {}, output: part.output }]
     }
 

@@ -2,7 +2,9 @@ import { Confirm } from "@/components/confirm"
 import { Button } from "@/components/ui/button"
 
 export const SourceLink = ({ url, title }: { url: string | null; title: string | null }) => {
-  if (url === null || url === "") return null
+  const host = url === null ? null : URL.parse(url)?.hostname
+
+  if (url === null || host === undefined || host === null) return null
 
   return (
     <p className="text-sm text-muted-foreground">
@@ -10,7 +12,7 @@ export const SourceLink = ({ url, title }: { url: string | null; title: string |
       <Confirm
         trigger={
           <Button variant="link" className="h-auto p-0">
-            {title ?? new URL(url).hostname}
+            {title ?? host}
           </Button>
         }
         title="Open the source page?"

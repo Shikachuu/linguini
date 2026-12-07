@@ -56,35 +56,30 @@ export const askResult = z.union([
   z.string().transform((text) => ({ kind: "closed" as const, label: closedLabel(text) })),
 ])
 
-const meaningfulParts = (message: UIMessage) => message.parts.filter((part) => part.type !== "step-start")
-
-/** The newest assistant message ends with questions that all have answers the server has not seen yet. */
-export const askAnswered = ({ messages }: { messages: UIMessage[] }): boolean => {
+const askParts = (messages: UIMessage[]): ToolUIPart[] => {
   const last = messages.at(-1)
 
-  if (last?.role !== "assistant") return false
-  const parts = meaningfulParts(last)
-  const firstAsk = parts.findIndex((part) => isAskPart(part))
-
-  if (firstAsk === -1) return false
-  const trailing = parts.slice(firstAsk)
-
-  return trailing.every((part) => isAskPart(part) && part.state === "output-available")
+  return last?.role === "assistant" ? last.parts.filter((part) => isAskPart(part)) : []
 }
 
-/** Ask parts that wait for the user: unanswered, and at the end of the newest message. */
-export const waitingAsks = (messages: UIMessage[]): Set<string> => {
-  const last = messages.at(-1)
+export const waitingAskIds = (messages: UIMessage[]): Set<string> =>
+  new Set(askParts(messages).flatMap((part) => (part.state === "input-available" ? [part.toolCallId] : [])))
 
-  if (last?.role !== "assistant") return new Set()
-  const parts = meaningfulParts(last)
-  const firstAsk = parts.findIndex((part) => isAskPart(part))
+export const answersReady = (messages: UIMessage[], answered: ReadonlySet<string>): boolean => {
+  const asks = askParts(messages)
 
-  if (firstAsk === -1) return new Set()
-
-  const ids = parts
-    .slice(firstAsk)
-    .flatMap((part) => (isAskPart(part) && part.state === "input-available" ? [part.toolCallId] : []))
-
-  return new Set(ids)
+  return (
+    asks.some((part) => answered.has(part.toolCallId) && part.state === "output-available") &&
+    asks.every((part) => part.state !== "input-available")
+  )
 }
+
+export const reopenAsks = (messages: UIMessage[], ids: ReadonlySet<string>): UIMessage[] =>
+  messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part): UIMessage["parts"][number] =>
+      isAskPart(part) && ids.has(part.toolCallId) && part.state === "output-available"
+        ? { type: part.type, toolCallId: part.toolCallId, state: "input-available", input: part.input }
+        : part,
+    ),
+  }))

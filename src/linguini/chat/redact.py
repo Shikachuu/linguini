@@ -14,7 +14,7 @@ PLACEHOLDERS = ("[SECRET]", "[IBAN]", "[CARD]", "[EMAIL]", "[PHONE]")
 
 _HU_PHONE = re.compile(r"(?<![\w+])(?:(?:\+|00)36|06)[ ./-]?\(?(?:1|[2-9]\d)\)?[ ./-]?\d{3}[ ./-]?\d{3,4}(?!\d)")
 _INTL_PHONE = re.compile(r"(?<![\w+])\+[1-9][\d ./()-]{6,20}\d(?!\d)")
-_ID_KEY = re.compile(r"(^|_)id$|ean|barcode|gtin", re.IGNORECASE)
+_ID_KEY = re.compile(r"(^|_)id$|ean|barcode|gtin|^url$", re.IGNORECASE)
 _IMAGE = re.compile(r"!\[([^\]\n]*)\]\([^)\n]*\)")
 _HTML_IMAGE = re.compile(r"<img\b[^>]*(?:>|$)", re.IGNORECASE)
 _BOUNDARY = re.compile(r"[.!?…:;](?:\s)|\n")

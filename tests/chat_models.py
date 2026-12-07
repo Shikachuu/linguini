@@ -113,6 +113,14 @@ class Scripted:
             if prompt == "undo twice" and undo_calls == 1:
                 yield call("undo", {}, "call-undo-2")
                 return
+            if returns[0].tool_name == "recipe_search" and prompt.startswith("webask "):
+                yield call("ask_user_question", {"questions": questions(1)}, "call-ask")
+                return
+            if returns[0].tool_name == "ask_user_question" and prompt.startswith("webask "):
+                searches = [p.content for m in messages for p in tool_returns(m) if p.tool_name == "recipe_search"]
+                urls = [hit["url"] for hits in searches if isinstance(hits, list) for hit in hits]
+                yield call("fetch_page", {"url": urls[0]}, "call-fetch-after-ask")
+                return
             if returns[0].tool_name == "recipe_search" and prompt.startswith("web "):
                 found = returns[0].content
                 if isinstance(found, list) and found:
@@ -184,8 +192,19 @@ class Scripted:
                 yield f"shop tools: {sorted(t for t in tools if t.startswith('kifli'))} not connected"
         elif prompt.startswith("ask "):
             count = int(prompt[4:])
+            earlier = sum(
+                1 for m in messages if isinstance(m, ModelResponse) for p in m.parts if isinstance(p, ToolCallPart)
+            )
             yield "Before I suggest anything: "
-            yield call("ask_user_question", {"questions": questions(count)}, "call-ask")
+            yield call(
+                "ask_user_question", {"questions": questions(count)}, f"call-ask{'-' + str(earlier) if earlier else ''}"
+            )
+        elif prompt == "double ask":
+            args = json.dumps({"questions": questions(1)})
+            yield {0: DeltaToolCall(name="ask_user_question", json_args=args, tool_call_id="call-ask-a")}
+            yield {1: DeltaToolCall(name="ask_user_question", json_args=args, tool_call_id="call-ask-b")}
+        elif prompt.startswith("webask "):
+            yield call("recipe_search", {"query": prompt[7:], "language": "hu"}, "call-search")
         elif prompt.startswith("web "):
             yield call("recipe_search", {"query": prompt[4:], "language": "hu"}, "call-search")
         elif prompt.startswith("fetch "):
@@ -269,7 +288,7 @@ class FakeWeb:
         self.searches.append((query, region))
         if self.fail_search:
             raise WebError("RatelimitException")
-        return [SearchHit(title=p["title"], url=url, snippet=p["content"][:50]) for url, p in self.pages.items()]
+        return [SearchHit(title=p["title"], url=url, snippet=p["content"]) for url, p in self.pages.items()]
 
     async def fetch(self, url: str) -> WebPage:
         if self.fail_fetch or url not in self.pages:

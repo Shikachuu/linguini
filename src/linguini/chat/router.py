@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
 from linguini.auth.sessions import CurrentAuth
-from linguini.chat import ask, history
+from linguini.chat import ask, history, web
 from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, ChatOutput, session_settings
 from linguini.chat.deps import AgentDeps
 from linguini.chat.guard import finalize_for_storage
@@ -273,11 +273,10 @@ async def chat(
             kifli_broken=live is kifli.ConnectionState.BROKEN,
             kifli_server=getattr(request.app.state, "kifli_server", None),
             web=request.app.state.web,
+            web_found=web.found_urls(model_history) if prompt is None else set(),
             resume=prompt is None,
             answer_text=answer_text,
-            extra_notes=["Kifli is temporarily unreachable; shop tools are unavailable for this message."]
-            if live is kifli.ConnectionState.UNAVAILABLE
-            else [],
+            extra_notes=_notes(live, request.app.state.web is not None),
         )
         adapter = VercelAIAdapter(agent, run_input, accept=request.headers.get("accept"), sdk_version=AI_SDK_VERSION)
         bookkeeper = _RunBookkeeper(
@@ -305,6 +304,15 @@ async def chat(
         locks.release(thread_id)
         raise
     return response
+
+
+def _notes(live: kifli.LiveConnection | kifli.ConnectionState, web_on: bool) -> list[str]:
+    notes = []
+    if live is kifli.ConnectionState.UNAVAILABLE:
+        notes.append("Kifli is temporarily unreachable; shop tools are unavailable for this message.")
+    if not web_on:
+        notes.append("Web search is off in this app: give recipes from your own knowledge and say they have no source.")
+    return notes
 
 
 async def _shop_connection(

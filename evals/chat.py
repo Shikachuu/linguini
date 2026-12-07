@@ -86,8 +86,6 @@ DEFAULT_PAGES = [
 
 @dataclass
 class EvalWeb:
-    """Fixed pages instead of DuckDuckGo, so recipe cases are repeatable and never leave the machine."""
-
     pages: list[Page]
     down: bool = False
     searches: list[str] = field(default_factory=list)
@@ -240,7 +238,7 @@ async def _converse(
             messages = result.all_messages()
             if pending := pending_asks(messages):
                 messages = [*messages, ModelRequest(parts=list(skipped_returns(pending)))]
-        replies.append(_reply_text(result.output, result.new_messages()))
+        replies.append(_reply_with_questions(result.output, result.new_messages()))
         increment_eval_metric("blocked", int(g.blocked))
         usage = result.usage
         increment_eval_metric("requests", usage.requests)
@@ -306,8 +304,7 @@ def _history(inputs: ChatInputs) -> list[ModelMessage]:
     return turns
 
 
-def _reply_text(output: ChatOutput, messages: list[ModelMessage]) -> str:
-    """The reply as the user would read it: the text, plus any questions the run ended by asking."""
+def _reply_with_questions(output: ChatOutput, messages: list[ModelMessage]) -> str:
     if isinstance(output, str):
         return output
     response = next((m for m in reversed(messages) if isinstance(m, ModelResponse)), None)

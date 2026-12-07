@@ -154,3 +154,14 @@ def test_assistant_questions_are_answered_in_a_form_that_survives_reload(page: P
     expect(form.get_by_role("button", name="Send answers")).to_be_hidden()
     page.reload()
     expect(page.get_by_role("region", name="Questions from the assistant").get_by_text("Vegan")).to_be_visible()
+
+
+def test_pages_the_reply_used_are_listed_as_sources(page: Page, home: str) -> None:
+    open_new_chat(page)
+    send(page, "web paprikás csirke")
+    sources = page.get_by_role("region", name="Sources")
+    link = sources.get_by_role("link", name=re.compile(r"Paprikás csirke"))
+    expect(link).to_have_attribute("href", "https://receptek.test/paprikas")
+    expect(link).to_have_attribute("target", "_blank")
+    page.reload()
+    expect(page.get_by_role("region", name="Sources").get_by_role("link")).to_have_count(1)

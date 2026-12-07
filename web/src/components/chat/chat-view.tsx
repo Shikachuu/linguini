@@ -25,7 +25,7 @@ import { Sources } from "@/components/chat/sources"
 import { ToolPart } from "@/components/chat/tool-part"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { isAskPart, waitingAsks } from "@/lib/ask"
+import { isAskPart, waitingAskIds } from "@/lib/ask"
 import { formatElapsed, keyedParts, sourcesOf } from "@/lib/chat"
 import { threadChat, type ThreadChat } from "@/lib/thread-chat"
 
@@ -106,7 +106,7 @@ export const ChatView = ({ hid, tid, initialMessages, loadedAt }: ChatViewProps)
   const { queued, startedAt } = useSyncExternalStore(session.subscribe, session.getState)
   const scroll = useRef<StickToBottomContext>(null)
   const busy = status === "submitted" || status === "streaming"
-  const waiting = waitingAsks(messages)
+  const waiting = waitingAskIds(messages)
 
   useEffect(() => {
     session.sync(initialMessages, loadedAt)

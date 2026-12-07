@@ -8,13 +8,14 @@ from chat_models import FakeWeb, Scripted, sse_events
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import CSRF_HEADERS, chat, login_google, sql
-from pydantic_ai.messages import BinaryContent, ToolReturnPart
+from pydantic_ai.messages import BinaryContent, ModelRequest, ToolReturnPart
 from pydantic_ai.models.test import TestModel
 
 from linguini.app import create_app
 from linguini.chat import web as web_module
 from linguini.chat.guard import BLOCKED_TOOL_MESSAGE, STORED_PAGE_CHARS
-from linguini.chat.web import SEARCH_UNAVAILABLE, LiveWeb, WebError, source_id
+from linguini.chat.redact import redact_value
+from linguini.chat.web import SEARCH_UNAVAILABLE, LiveWeb, WebError, WebPage, source_id
 from linguini.config import Settings
 
 pytestmark = pytest.mark.usefixtures("providers")
@@ -168,5 +169,73 @@ async def test_live_fetch_rejects_binary_pages_and_local_urls(monkeypatch: pytes
     monkeypatch.setattr(live, "_fetcher", pdf)
     with pytest.raises(WebError, match="not a text page"):
         await live.fetch("https://receptek.test/a.pdf")
-    with pytest.raises(WebError):
+    with pytest.raises(WebError, match=r"(?i)private|local|not allowed"):
         await LiveWeb().fetch("http://127.0.0.1/admin")
+
+
+@pytest.mark.anyio
+async def test_live_search_treats_no_results_as_an_empty_list(ddgs: type[FakeDDGS]) -> None:
+    from ddgs.exceptions import DDGSException
+
+    ddgs.error = DDGSException("No results found.")
+    assert await LiveWeb().search("xyzzy", "hu-hu") == []
+
+
+def test_search_keeps_six_https_hits_with_short_titles(client, home, thread, scripted: Scripted, fake_web) -> None:
+    pages = {f"https://receptek.test/{i}": WebPage(url="", title="T" * 300, content="x" * 1000) for i in range(8)}
+    pages["http://plain.test/a"] = WebPage(url="", title="Plain", content="x")
+    fake_web.pages = pages
+    chat(client, home, thread, "web lecsó")
+    hits = next(p for m in scripted.seen[1] for p in getattr(m, "parts", []) if isinstance(p, ToolReturnPart)).content
+    assert len(hits) == 6
+    assert all(h["url"].startswith("https://") and len(h["title"]) == 120 and len(h["snippet"]) == 300 for h in hits)
+
+
+def test_a_page_without_a_title_is_cited_by_its_url(client, home, thread, fake_web: FakeWeb) -> None:
+    fake_web.pages[PAGE]["title"] = "  "
+    events = sse_events(chat(client, home, thread, "web paprikás csirke"))
+    assert [e["title"] for e in events if e["type"] == "source-url"] == [PAGE]
+
+
+def test_a_run_resumed_after_a_question_can_read_earlier_results(client, home, thread, scripted: Scripted) -> None:
+    chat(client, home, thread, "webask lecsó")
+    body = {
+        "trigger": "submit-message",
+        "id": "chat-1",
+        "messages": [
+            {
+                "id": "a1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "tool-ask_user_question",
+                        "toolCallId": "call-ask",
+                        "state": "output-available",
+                        "input": {},
+                        "output": {"answers": [{"header": "Diet", "selected": ["None"]}]},
+                    }
+                ],
+            }
+        ],
+    }
+    response = client.post(f"/api/households/{home}/threads/{thread}/chat", json=body, headers=CSRF_HEADERS)
+    assert response.status_code == 200, response.text
+    assert not scripted.retries
+    assert [e["url"] for e in sse_events(response.text) if e["type"] == "source-url"] == [PAGE]
+
+
+def test_the_model_is_told_when_web_search_is_off(settings: Settings, scripted: Scripted) -> None:
+    app = create_app(settings, model=scripted.model(), summary_model=TestModel(custom_output_text="SUMMARY"))
+    with TestClient(app) as client:
+        login_google(client, "alice")
+        home = client.post("/api/households", json={"name": "Home"}, headers=CSRF_HEADERS).json()["id"]
+        thread = client.post(f"/api/households/{home}/threads", json={}, headers=CSRF_HEADERS).json()["id"]
+        chat(client, home, thread, "hello")
+    first = scripted.seen[-1][0]
+    assert isinstance(first, ModelRequest) and first.instructions is not None
+    assert "Web search is off" in first.instructions
+
+
+def test_search_result_urls_are_not_redacted() -> None:
+    hit = {"title": "Lecsó 0630 123 4567", "url": "https://receptek.test/recept/06301234567"}
+    assert redact_value(hit) == {"title": "Lecsó [PHONE]", "url": "https://receptek.test/recept/06301234567"}

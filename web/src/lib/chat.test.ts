@@ -42,7 +42,7 @@ describe("chatRequestBody", () => {
 })
 
 describe("chatRequestBody with answers", () => {
-  it("sends the answered questions of the newest assistant message and nothing else", () => {
+  it("sends only the questions answered since the last request", () => {
     const answered: UIMessage = {
       id: "a1",
       role: "assistant",
@@ -59,7 +59,8 @@ describe("chatRequestBody with answers", () => {
       ],
     }
 
-    expect(chatRequestBody("t1", [user("u1", "dinner?"), answered])).toEqual({
+    expect(chatRequestBody("t1", [user("u1", "dinner?"), answered]).messages[0]?.parts).toEqual([])
+    expect(chatRequestBody("t1", [user("u1", "dinner?"), answered], new Set(["c1"]))).toEqual({
       id: "t1",
       trigger: "submit-message",
       messages: [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, TypedDict
 
@@ -13,7 +14,7 @@ from ddgs.exceptions import DDGSException
 from pydantic import Field
 from pydantic_ai import FunctionToolset, ModelRetry, RunContext, ToolReturn
 from pydantic_ai.common_tools.web_fetch import WebFetchLocalTool
-from pydantic_ai.messages import BinaryContent
+from pydantic_ai.messages import BinaryContent, ModelMessage, ModelRequest, ToolReturnPart, UserPromptPart
 from pydantic_ai.ui.vercel_ai.response_types import SourceUrlChunk
 
 from linguini.chat.deps import AgentDeps
@@ -21,6 +22,8 @@ from linguini.chat.deps import AgentDeps
 log = logging.getLogger(__name__)
 
 MAX_HITS = 6
+TITLE_CHARS = 120
+NO_RESULTS = "No results found."
 PAGE_CHARS = 8_000
 FETCH_TIMEOUT = 10
 FETCH_MAX_BYTES = 5 * 1024 * 1024
@@ -89,11 +92,13 @@ class LiveWeb:
         try:
             rows = await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
         except DDGSException as exc:
+            if str(exc) == NO_RESULTS:
+                return []
             raise WebError(type(exc).__name__) from exc
         return [
             SearchHit(title=str(r.get("title", "")), url=str(r.get("href", "")), snippet=str(r.get("body", "")))
             for r in rows
-            if str(r.get("href", "")).startswith(("https://", "http://"))
+            if str(r.get("href", "")).startswith("https://")
         ]
 
     async def fetch(self, url: str) -> WebPage:
@@ -112,6 +117,28 @@ class LiveWeb:
         if isinstance(result, BinaryContent):
             raise WebError(f"not a text page ({result.media_type})")
         return WebPage(url=result["url"], title=result["title"], content=result["content"])
+
+
+def found_urls(messages: Sequence[ModelMessage]) -> set[str]:
+    """URLs that recipe_search returned since the user's last message, so a run resumed after a question can read them.
+
+    Returns:
+        The URLs.
+    """
+    found: set[str] = set()
+    for message in messages:
+        if not isinstance(message, ModelRequest):
+            continue
+        if any(isinstance(part, UserPromptPart) for part in message.parts):
+            found.clear()
+        for part in message.parts:
+            if (
+                isinstance(part, ToolReturnPart)
+                and part.tool_name == "recipe_search"
+                and isinstance(part.content, list)
+            ):
+                found.update(str(hit.get("url")) for hit in part.content if isinstance(hit, dict))
+    return found
 
 
 def source_id(url: str) -> str:
@@ -141,7 +168,7 @@ async def recipe_search(
         language: 'hu' to prefer Hungarian sites, 'en' for everything else.
 
     Returns:
-        Up to six results with title, url and a short snippet, or a notice that search is unavailable.
+        A short list of results with title, url and a snippet, or a notice that search is unavailable.
     """
     web = ctx.deps.web
     if web is None:
@@ -149,11 +176,11 @@ async def recipe_search(
     try:
         hits = await web.search(query, REGIONS[language])
     except WebError as exc:
-        log.warning("recipe search failed for run %s: %s", ctx.deps.run_id, exc)
+        log.error("recipe search failed for run %s: %s", ctx.deps.run_id, exc)
         return SEARCH_UNAVAILABLE
-    hits = hits[:MAX_HITS]
+    hits = [h for h in hits if h["url"].startswith("https://")][:MAX_HITS]
     ctx.deps.web_found.update(h["url"] for h in hits)
-    return [SearchHit(title=h["title"][:200], url=h["url"], snippet=h["snippet"][:SNIPPET_CHARS]) for h in hits]
+    return [SearchHit(title=h["title"][:TITLE_CHARS], url=h["url"], snippet=h["snippet"][:SNIPPET_CHARS]) for h in hits]
 
 
 @web_toolset.tool
@@ -181,7 +208,7 @@ async def fetch_page(ctx: RunContext[AgentDeps], url: Annotated[str, Field(max_l
     except WebError as exc:
         log.warning("fetching a page failed for run %s: %s", ctx.deps.run_id, exc)
         return f"The page could not be read ({str(exc)[:200]}). Try another result."
-    title = page["title"].strip()[:200] or url
+    title = page["title"].strip()[:TITLE_CHARS] or url[:TITLE_CHARS]
     return ToolReturn(
         return_value=WebPage(url=url, title=title, content=page["content"][:PAGE_CHARS]),
         metadata=[SourceUrlChunk(source_id=source_id(url), url=url, title=title)],

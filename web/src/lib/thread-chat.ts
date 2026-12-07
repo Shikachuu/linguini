@@ -5,7 +5,7 @@ import { nanoid } from "nanoid"
 import { toast } from "sonner"
 import { apiHeaders } from "@/api/fetcher"
 import { getGetThreadQueryKey, getListThreadsQueryKey } from "@/api/gen/endpoints/chat/chat"
-import { ASK_TOOL, askAnswered, type AskOutput } from "@/lib/ask"
+import { ASK_TOOL, answersReady, reopenAsks, type AskOutput } from "@/lib/ask"
 import { chatErrorMessage, chatRequestBody } from "@/lib/chat"
 import { invalidatePantry } from "@/lib/pantry"
 import { invalidateRecipes } from "@/lib/recipes"
@@ -21,12 +21,12 @@ export type ThreadChatState = {
   returned: string | null
 }
 
-const chatTransport = (hid: string, tid: string) => {
+const chatTransport = (hid: string, tid: string, takeAnswered: () => ReadonlySet<string>) => {
   return new DefaultChatTransport({
     api: `/api/households/${hid}/threads/${tid}/chat`,
     headers: () => Object.fromEntries(apiHeaders("POST")),
     credentials: "same-origin",
-    prepareSendMessagesRequest: ({ id, messages }) => ({ body: chatRequestBody(id, messages) }),
+    prepareSendMessagesRequest: ({ id, messages }) => ({ body: chatRequestBody(id, messages, takeAnswered()) }),
   })
 }
 
@@ -37,6 +37,8 @@ export class ThreadChat {
   #syncedAt: number
   #forgotten = false
   #interrupted = false
+  #answered = new Set<string>()
+  #sentAnswers: ReadonlySet<string> = new Set()
   readonly #listeners = new Set<() => void>()
 
   constructor(queryClient: QueryClient, hid: string, tid: string, messages: UIMessage[], loadedAt: number) {
@@ -45,8 +47,14 @@ export class ThreadChat {
     this.chat = new Chat({
       id: tid,
       messages,
-      transport: chatTransport(hid, tid),
-      sendAutomaticallyWhen: askAnswered,
+      transport: chatTransport(hid, tid, () => {
+        const answered = this.#answered
+        this.#answered = new Set()
+        this.#sentAnswers = answered
+
+        return answered
+      }),
+      sendAutomaticallyWhen: ({ messages: current }) => answersReady(current, this.#answered),
       onFinish: ({ isAbort, isError }) => {
         if (this.#forgotten) return
         this.#setState({ ...this.#state, startedAt: null })
@@ -57,7 +65,11 @@ export class ThreadChat {
           invalidateRecipes(queryClient, hid),
         ])
 
+        const sentAnswers = this.#sentAnswers
+        this.#sentAnswers = new Set()
+
         if (isError || isAbort) {
+          if (sentAnswers.size > 0) this.chat.messages = reopenAsks(this.chat.messages, sentAnswers)
           this.#returnQueued()
           this.#interrupted = true
 
@@ -102,6 +114,7 @@ export class ThreadChat {
 
   answer(toolCallId: string, output: AskOutput) {
     if (this.#forgotten || this.busy) return
+    this.#answered = new Set([...this.#answered, toolCallId])
     this.#setState({ ...this.#state, startedAt: Date.now() })
     void this.chat.addToolOutput({ tool: ASK_TOOL, toolCallId, output })
   }
