@@ -20,10 +20,11 @@ import {
   PromptInputTextarea,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input"
+import { Sources } from "@/components/chat/sources"
 import { ToolPart } from "@/components/chat/tool-part"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { formatElapsed, keyedParts } from "@/lib/chat"
+import { formatElapsed, keyedParts, sourcesOf } from "@/lib/chat"
 import { threadChat, type ThreadChat } from "@/lib/thread-chat"
 
 type ChatViewProps = {
@@ -138,6 +139,7 @@ export const ChatView = ({ hid, tid, initialMessages, loadedAt }: ChatViewProps)
 
                     return null
                   })}
+                  {message.role === "assistant" && <Sources sources={sourcesOf(message)} />}
                 </MessageContent>
               </Message>
             ))

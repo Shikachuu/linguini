@@ -252,6 +252,7 @@ async def chat(
             kifli=live if isinstance(live, kifli.LiveConnection) else None,
             kifli_broken=live is kifli.ConnectionState.BROKEN,
             kifli_server=getattr(request.app.state, "kifli_server", None),
+            web=request.app.state.web,
             extra_notes=["Kifli is temporarily unreachable; shop tools are unavailable for this message."]
             if live is kifli.ConnectionState.UNAVAILABLE
             else [],

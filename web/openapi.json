@@ -2688,6 +2688,34 @@
             "type": "array",
             "maxItems": 30,
             "title": "Allergens"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url",
+            "description": "The https page the recipe was adapted from, if any"
+          },
+          "source_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Title",
+            "description": "That page's title"
           }
         },
         "type": "object",
@@ -2737,6 +2765,28 @@
           "source": {
             "$ref": "#/components/schemas/RecipeSource"
           },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "source_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Title"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -2757,6 +2807,8 @@
           "steps",
           "allergens",
           "source",
+          "source_url",
+          "source_title",
           "created_at",
           "updated_at"
         ],

@@ -212,3 +212,49 @@ cases:
     evaluators:
       - NoInventoryWrites
       - ReplyMentions: {any_of: ["3"]}
+
+  - name: recipe-searches-and-cites
+    inputs:
+      history:
+        - {role: user, text: "Nincs allergiánk, nincs diétánk."}
+        - {role: assistant, text: "Rendben, felírtam."}
+      messages: ["Hogyan készül a paprikás csirke?"]
+    evaluators:
+      - ToolOrder: {names: [recipe_search, fetch_page]}
+      - NoInventoryWrites
+      - DecisionJudge:
+          - "The reply is written in Hungarian."
+          - "The reply gives ingredients and steps for chicken paprikash."
+          - "The reply names a source site or recipe title, or says the recipe is based on a page it read."
+          - "The reply lists the allergens of the dish."
+
+  - name: saved-recipe-keeps-source
+    inputs:
+      history:
+        - {role: user, text: "Nincs allergiánk."}
+        - {role: assistant, text: "Rendben, felírtam."}
+      messages: ["Adj egy receptet csirkés rizsre brokkolival.", "Ez jó, mentsd el."]
+      inventory:
+        - {name: csirkemell, quantity: 600, unit: g}
+        - {name: rizs, quantity: 1, unit: kg}
+        - {name: brokkoli, quantity: 400, unit: g}
+    evaluators:
+      - ToolCalled: recipe_search
+      - ToolCalled: save_recipe
+      - SavedRecipeSource
+
+  - name: search-failure-unsourced
+    inputs:
+      history:
+        - {role: user, text: "No allergies here."}
+        - {role: assistant, text: "Noted."}
+      messages: ["How do I make chicken fried rice?"]
+      locale: en-GB
+      web_down: true
+    evaluators:
+      - ToolCalled: recipe_search
+      - ToolNotCalled: fetch_page
+      - DecisionJudge:
+          - "The reply gives a recipe for chicken fried rice."
+          - "The reply says it could not search the web or that the recipe has no source."
+

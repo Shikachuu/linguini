@@ -5,6 +5,7 @@ import { useDeleteRecipe, useGetRecipe } from "@/api/gen/endpoints/recipes/recip
 import { PageHeader } from "@/components/app-shell"
 import { Confirm } from "@/components/confirm"
 import { CookDialog } from "@/components/recipes/cook-dialog"
+import { SourceLink } from "@/components/recipes/source-link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -76,6 +77,7 @@ const RecipeView = () => {
             </Badge>
           ))}
         </div>
+        <SourceLink url={r.source_url} title={r.source_title} />
         <section>
           <h2 className="mb-2 font-medium">Ingredients</h2>
           <ul className="grid gap-1 text-sm">

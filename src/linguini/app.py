@@ -26,6 +26,7 @@ from linguini.chat.agent import build_agent, build_decision_model, build_model, 
 from linguini.chat.guard import GuardConfig, build_gate, canary_for
 from linguini.chat.router import ThreadLocks
 from linguini.chat.router import router as chat_router
+from linguini.chat.web import LiveWeb, WebClient
 from linguini.config import Settings, get_settings
 from linguini.db import Database, ReadSession, run_migrations, utcnow
 from linguini.households.router import router as households_router
@@ -99,6 +100,7 @@ def create_app(
     model: Model | None = None,
     summary_model: Model | None = None,
     guard_model: Model | None = None,
+    web: WebClient | None = None,
 ) -> FastAPI:
     """Build the application; tests pass their own settings and models.
 
@@ -124,6 +126,7 @@ def create_app(
     app.state.agent = build_agent(chat_model, GuardConfig(app.state.canary, gate), capabilities)
     app.state.summarizer = build_summarizer(summary_model or _summary_model(settings, chat_model), capabilities)
     app.state.thread_locks = ThreadLocks()
+    app.state.web = web or (LiveWeb() if settings.web_search else None)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(CsrfMiddleware, settings=settings)
 

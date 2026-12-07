@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query"
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { UIMessage } from "ai"
 import { http, HttpResponse } from "msw"
@@ -99,6 +99,34 @@ describe("ChatView", () => {
       trigger: "submit-message",
       messages: [{ role: "user", parts: [{ type: "text", text: "add rice" }] }],
     })
+  })
+
+  it("lists the pages the reply used as sources that open in a new tab", async () => {
+    const source = { type: "source-url", sourceId: "s1", url: "https://www.receptek.test/lecso", title: "Lecsó" }
+    server.use(
+      http.post(CHAT_URL, () =>
+        sse(
+          { type: "start" },
+          { type: "text-start", id: "a" },
+          { type: "text-delta", id: "a", delta: "Itt a recept." },
+          { type: "text-end", id: "a" },
+          source,
+          { ...source, sourceId: "s2" },
+          { type: "source-url", sourceId: "s3", url: "javascript:alert(1)", title: "Bad" },
+          { type: "finish" },
+        ),
+      ),
+    )
+    renderWithClient(view())
+    await userEvent.type(input(), "lecsó{Enter}")
+    const sources = await screen.findByRole("region", { name: "Sources" })
+    const links = within(sources).getAllByRole("link")
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute("href", "https://www.receptek.test/lecso")
+    expect(links[0]).toHaveAttribute("target", "_blank")
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer nofollow")
+    expect(links[0]).toHaveTextContent("Lecsó")
+    expect(links[0]).toHaveTextContent("receptek.test")
   })
 
   it("shows the server's reason when the thread is busy", async () => {

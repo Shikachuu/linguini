@@ -1,4 +1,4 @@
-import { isToolUIPart, validateUIMessages, type UIMessage } from "ai"
+import { isToolUIPart, validateUIMessages, type SourceUrlUIPart, type UIMessage } from "ai"
 import { z } from "zod"
 import { detailOf } from "@/api/fetcher"
 import type { ThreadDetail } from "@/api/gen/model"
@@ -33,6 +33,8 @@ const TOOL_TITLES = new Map([
   ["get_recipe", "Read a recipe"],
   ["save_recipe", "Saved a recipe"],
   ["cook_recipe", "Cooked a recipe"],
+  ["recipe_search", "Searched the web"],
+  ["fetch_page", "Read a web page"],
 ])
 
 export const toolTitle = (name: string): string => {
@@ -89,4 +91,25 @@ export const formatElapsed = (ms: number): string => {
   if (seconds < 60) return `${seconds}s`
 
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
+}
+
+export const sourcesOf = (message: UIMessage): SourceUrlUIPart[] => {
+  const seen = new Set<string>()
+
+  return message.parts.flatMap((part) => {
+    if (part.type !== "source-url" || seen.has(part.url) || !isWebUrl(part.url)) return []
+    seen.add(part.url)
+
+    return [part]
+  })
+}
+
+const isWebUrl = (url: string): boolean => {
+  try {
+    const { protocol } = new URL(url)
+
+    return protocol === "https:" || protocol === "http:"
+  } catch {
+    return false
+  }
 }

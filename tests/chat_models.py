@@ -16,6 +16,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from linguini.chat.prompts import REPLY_LANGUAGE
+from linguini.chat.web import SearchHit, WebError, WebPage
 
 
 def last_user_text(messages: list[ModelMessage]) -> str:
@@ -96,6 +97,11 @@ class Scripted:
             if prompt == "undo twice" and undo_calls == 1:
                 yield call("undo", {}, "call-undo-2")
                 return
+            if returns[0].tool_name == "recipe_search" and prompt.startswith("web "):
+                found = returns[0].content
+                if isinstance(found, list) and found:
+                    yield call("fetch_page", {"url": found[0]["url"]}, "call-fetch")
+                    return
             if returns[0].tool_name == "list_recipes" and prompt.startswith("cook "):
                 found = returns[0].content
                 if isinstance(found, list) and found:
@@ -160,6 +166,12 @@ class Scripted:
                 yield call("kifli_search_products", {"query": prompt[5:]}, "call-shop")
             else:
                 yield f"shop tools: {sorted(t for t in tools if t.startswith('kifli'))} not connected"
+        elif prompt.startswith("web "):
+            yield call("recipe_search", {"query": prompt[4:], "language": "hu"}, "call-search")
+        elif prompt.startswith("fetch "):
+            yield call("fetch_page", {"url": prompt[6:]}, "call-fetch-direct")
+        elif prompt == "tools":
+            yield ",".join(sorted(t.name for t in info.function_tools))
         elif prompt == "list":
             yield call("list_items", {}, "call-list-items")
         elif prompt.startswith("say "):
@@ -218,3 +230,28 @@ def vercel_body(*texts: str, roles: tuple[str, ...] | None = None, trigger: str 
 def sse_events(body: str) -> list[dict]:
     lines = [line[6:] for line in body.splitlines() if line.startswith("data: ")]
     return [json.loads(line) for line in lines if line != "[DONE]"]
+
+
+def _pages() -> dict[str, WebPage]:
+    url = "https://receptek.test/paprikas"
+    content = "Hozzávalók: 1 kg csirkecomb, 2 fej hagyma. " + "Lépés. " * 400
+    return {url: WebPage(url=url, title="Paprikás csirke", content=content)}
+
+
+@dataclass
+class FakeWeb:
+    pages: dict[str, WebPage] = field(default_factory=_pages)
+    searches: list[tuple[str, str]] = field(default_factory=list)
+    fail_search: bool = False
+    fail_fetch: bool = False
+
+    async def search(self, query: str, region: str) -> list[SearchHit]:
+        self.searches.append((query, region))
+        if self.fail_search:
+            raise WebError("RatelimitException")
+        return [SearchHit(title=p["title"], url=url, snippet=p["content"][:50]) for url, p in self.pages.items()]
+
+    async def fetch(self, url: str) -> WebPage:
+        if self.fail_fetch or url not in self.pages:
+            raise WebError("404")
+        return self.pages[url]

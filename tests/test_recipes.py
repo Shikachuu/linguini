@@ -98,6 +98,9 @@ def test_search_by_title_or_ingredient_ignores_accents(
         {"servings": 0},
         {"servings": 101},
         {"title": ""},
+        {"source_url": "http://receptek.test/a"},
+        {"source_url": "javascript:alert(1)"},
+        {"source_url": "https://receptek.test/" + "a" * 500},
     ],
 )
 def test_validation_rejects(client: TestClient, home: str, overrides: dict) -> None:
@@ -119,6 +122,17 @@ def test_replace_keeps_source_and_renormalizes(client: TestClient, home: str) ->
     assert replaced["source"] == "manual" and replaced["updated_at"] > recipe["updated_at"]
     ghost = f"/api/households/{home}/recipes/{uuid.uuid7()}"
     assert client.put(ghost, json=BOLOGNESE, headers=CSRF_HEADERS).status_code == 404
+
+
+def test_source_url_is_stored_and_kept_when_a_replace_omits_it(client: TestClient, home: str) -> None:
+    recipe = save(client, home, source_url="https://receptek.test/bolognese", source_title="  Bolognese   ragu ")
+    assert (recipe["source_url"], recipe["source_title"]) == ("https://receptek.test/bolognese", "Bolognese ragu")
+    url = f"/api/households/{home}/recipes/{recipe['id']}"
+    kept = client.put(url, json=BOLOGNESE, headers=CSRF_HEADERS).json()
+    assert kept["source_url"] == "https://receptek.test/bolognese"
+    cleared = client.put(url, json={**BOLOGNESE, "source_url": None}, headers=CSRF_HEADERS).json()
+    assert (cleared["source_url"], cleared["source_title"]) == (None, None)
+    assert save(client, home)["source_url"] is None
 
 
 def test_delete(client: TestClient, home: str) -> None:

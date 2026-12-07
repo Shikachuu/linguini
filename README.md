@@ -31,13 +31,17 @@ The datasets are `chat`, `summary`, `guardrails` and `topic_gate`. `guardrails` 
 
 Every case is a real, billed model call. Pass a dataset name, `--case NAME` to run single cases, or `--repeat N` to measure pass rates, since one run of a nondeterministic model proves little. `mise run eval -- --help` lists the options. Each run prints a table and writes the full report to `evals/reports/` (gitignored). The command exits non-zero when a case or an evaluator raised, for example when the judge model is unknown, but not when assertions fail; read the pass rate from the table. `mise run check` loads the datasets and runs the eval tasks against a scripted model, so it needs no model server.
 
+### Web search
+
+The agent looks up recipes on the web with two tools in `src/linguini/chat/web.py`. `recipe_search` queries DuckDuckGo, with region `hu-hu` for Hungarian queries and `wt-wt` otherwise, and returns up to six results. `fetch_page` reads one of those results through pydantic-ai's page fetcher, which refuses private and local addresses, and gives the model at most 8,000 characters of markdown. It only reads URLs that `recipe_search` returned in the same run, so a planted instruction cannot make the model send household data to an arbitrary address. Each page it reads becomes a `source-url` part, and the web app lists those pages under the reply. When the run is stored, page bodies shrink to a short excerpt so later turns do not replay them. A recipe saved from a page keeps its `source_url`. Set `LINGUINI_WEB_SEARCH=false` to remove both tools. The evals and tests use fixed pages instead of DuckDuckGo.
+
 ### Guardrails
 
 `src/linguini/chat/guard.py` adds these checks to the chat agent as pydantic-ai capabilities, so the chat endpoint and the evals run the same code:
 
 - Before the model sees a message, `redact.py` replaces secrets, email addresses, card numbers, IBANs and phone numbers with `[SECRET]`, `[EMAIL]`, `[CARD]`, `[IBAN]` and `[PHONE]`. The database and the thread title get the redacted text too.
 - The topic gate is opt-in: set `LINGUINI_GUARD_MODEL`, for example to `typesafe/jev-1.14`. It sends the redacted message, plus the previous question and reply, to that decision model. It blocks the turn when the off-topic or attack probability is 0.7 or higher, and answers with a fixed refusal in Hungarian or English. A blocked turn is stored with status `blocked`, shown in the thread, and left out of later model history. When the gate errors or takes longer than 3 seconds, the app logs an error and the message goes through, because the checks below do not depend on it.
-- Tool results, including Kifli's, go through the stackone prompt-injection classifier; a result with a planted instruction is replaced by a notice telling the model to warn the user. Personal data in tool results is redacted, and tool arguments that repeat the instructions are refused.
+- Tool results, including Kifli's and fetched web pages, go through the stackone prompt-injection classifier; a result with a planted instruction is replaced by a notice telling the model to warn the user. Personal data in tool results is redacted, and tool arguments that repeat the instructions are refused.
 - Replies stream through a buffer that releases text sentence by sentence, at least 200 characters behind the model, after redaction. A reply that quotes the per-deployment marker or two lines of the instructions is cut at the sentence before, and its tool calls never run. The stored reply is exactly what the browser showed.
 - The chat endpoint rejects messages over 4,000 characters and bodies over 64 KB with 413. Tool arguments are length-capped, and the web app renders no images in replies and asks before opening links outside kifli.hu.
 

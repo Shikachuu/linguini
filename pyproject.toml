@@ -85,6 +85,7 @@ convention = "google"
 "src/linguini/migrations/versions/**" = ["D", "DOC"]
 "src/linguini/**/router.py" = ["docstring-missing-returns", "fast-api-unused-path-parameter"]
 "src/linguini/chat/tools.py" = ["undocumented-param"]
+"src/linguini/chat/web.py" = ["undocumented-param"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

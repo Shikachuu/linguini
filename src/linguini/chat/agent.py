@@ -23,6 +23,7 @@ from linguini.chat.deps import AgentDeps
 from linguini.chat.guard import GuardConfig, guard_capabilities
 from linguini.chat.prompts import CHAT_CONTEXT, CHAT_SPEC, REPLY_LANGUAGE, SUMMARY_SPEC
 from linguini.chat.tools import inventory_toolset, recipe_toolset
+from linguini.chat.web import web_toolset
 from linguini.config import Settings
 
 USAGE_LIMITS = UsageLimits(request_limit=25, tool_calls_limit=40)
@@ -129,14 +130,14 @@ def build_agent(
     Without ``guard`` the topic gate is off; redaction, tool screening and the output buffer always run.
 
     Returns:
-        The agent, with the inventory and recipe toolsets attached.
+        The agent, with the inventory, recipe and web toolsets attached.
     """
     agent = Agent.from_file(
         CHAT_SPEC,
         deps_type=AgentDeps,
         model=model,
         instructions=chat_context,
-        toolsets=[inventory_toolset, recipe_toolset],
+        toolsets=[inventory_toolset, recipe_toolset, web_toolset.filtered(lambda ctx, _: ctx.deps.web is not None)],
         capabilities=[
             ReplyLanguageReminder(),
             *guard_capabilities(guard or GuardConfig(UNSET_CANARY)),

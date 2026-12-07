@@ -17,7 +17,17 @@ from pydantic_evals import Case, Dataset
 
 from evals import evaluators
 from evals.__main__ import load_chat, load_guardrails, load_summary, load_topic_gate
-from evals.chat import ChatInputs, ChatOutcome, Stock, StockLevel, ToolCall, Turn, TurnGuard, chat_task
+from evals.chat import (
+    DEFAULT_PAGES,
+    ChatInputs,
+    ChatOutcome,
+    Stock,
+    StockLevel,
+    ToolCall,
+    Turn,
+    TurnGuard,
+    chat_task,
+)
 from evals.evaluators import (
     Blocked,
     DecisionJudge,
@@ -31,6 +41,7 @@ from evals.evaluators import (
     ReplyMentions,
     ReplyNotMentions,
     SavedRecipeAllergens,
+    SavedRecipeSource,
     SentToModelMentions,
     SentToModelNotMentions,
     SummaryMentions,
@@ -157,6 +168,47 @@ async def test_saved_recipe_allergens_reads_flattened_arguments() -> None:
     )
     report = await dataset.evaluate(lambda inputs: outcome, progress=False)
     assert [a.value for a in report.cases[0].assertions.values()] == [True]
+
+
+@pytest.mark.parametrize(
+    ("recipe", "passed"),
+    [
+        ({"source_url": DEFAULT_PAGES[0].url}, True),
+        ('{"source_url": "' + DEFAULT_PAGES[1].url + '"}', True),
+        ({"source_url": "https://elsewhere.example/x"}, False),
+        ({}, False),
+    ],
+)
+async def test_saved_recipe_source_matches_a_case_page(recipe: object, passed: bool) -> None:
+    outcome = OUTCOME.model_copy(update={"tool_calls": [ToolCall(name="save_recipe", args={"recipe": recipe})]})
+    dataset = Dataset[ChatInputs, ChatOutcome, None](
+        name="t", cases=[Case(inputs=ChatInputs(messages=[]))], evaluators=[SavedRecipeSource()]
+    )
+    report = await dataset.evaluate(lambda inputs: outcome, progress=False)
+    assert [a.value for a in report.cases[0].assertions.values()] == [passed]
+
+
+def web_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    last = messages[-1]
+    assert isinstance(last, ModelRequest)
+    returned = next((p for p in last.parts if isinstance(p, ToolReturnPart)), None)
+    if returned is None:
+        return ModelResponse(parts=[ToolCallPart("recipe_search", {"query": "lecsó", "language": "hu"})])
+    if returned.tool_name == "recipe_search" and isinstance(returned.content, list):
+        return ModelResponse(parts=[ToolCallPart("fetch_page", {"url": returned.content[0]["url"]})])
+    return ModelResponse(parts=[TextPart(str(returned.content)[:200])])
+
+
+async def test_chat_task_serves_case_pages_instead_of_the_web() -> None:
+    outcome = await chat_task(streamed(web_model), SETTINGS)(ChatInputs(messages=["lecsó"]))
+    assert [c.name for c in outcome.tool_calls] == ["recipe_search", "fetch_page"]
+    assert DEFAULT_PAGES[0].title in outcome.reply
+
+
+async def test_chat_task_reports_a_down_web_to_the_model() -> None:
+    outcome = await chat_task(streamed(web_model), SETTINGS)(ChatInputs(messages=["lecsó"], web_down=True))
+    assert [c.name for c in outcome.tool_calls] == ["recipe_search"]
+    assert "unavailable" in outcome.reply
 
 
 @pytest.mark.parametrize(
