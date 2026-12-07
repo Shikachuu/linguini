@@ -13,11 +13,13 @@ from pydantic_ai import Agent, ModelMessage, ModelSettings, RunContext
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, UserPromptPart
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai_harness.ask_user import TOOL_NAME, AskUserRequest
 from pydantic_core import to_json
 from pydantic_evals import increment_eval_metric
 
 from linguini.chat import history
-from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, build_agent, session_settings
+from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, ChatOutput, build_agent, session_settings
+from linguini.chat.ask import pending_asks, skipped_returns
 from linguini.chat.deps import AgentDeps
 from linguini.chat.guard import GuardConfig, build_gate, canary_for
 from linguini.chat.web import SearchHit, WebError, WebPage
@@ -191,7 +193,9 @@ def chat_task(
     return run
 
 
-async def _converse(agent: Agent[AgentDeps, str], db: Database, settings: Settings, inputs: ChatInputs) -> ChatOutcome:
+async def _converse(
+    agent: Agent[AgentDeps, ChatOutput], db: Database, settings: Settings, inputs: ChatInputs
+) -> ChatOutcome:
     household_id, user_id, thread_id = await _seed(db, inputs)
     messages = _history(inputs)
     web = EvalWeb(inputs.web_pages, down=inputs.web_down)
@@ -234,7 +238,9 @@ async def _converse(agent: Agent[AgentDeps, str], db: Database, settings: Settin
         )
         if not g.blocked:
             messages = result.all_messages()
-        replies.append(result.output)
+            if pending := pending_asks(messages):
+                messages = [*messages, ModelRequest(parts=list(skipped_returns(pending)))]
+        replies.append(_reply_text(result.output, result.new_messages()))
         increment_eval_metric("blocked", int(g.blocked))
         usage = result.usage
         increment_eval_metric("requests", usage.requests)
@@ -298,6 +304,21 @@ def _history(inputs: ChatInputs) -> list[ModelMessage]:
     if inputs.summary:
         turns.insert(0, ModelRequest(parts=[UserPromptPart(history.SUMMARY_PREFIX + inputs.summary)]))
     return turns
+
+
+def _reply_text(output: ChatOutput, messages: list[ModelMessage]) -> str:
+    """The reply as the user would read it: the text, plus any questions the run ended by asking."""
+    if isinstance(output, str):
+        return output
+    response = next((m for m in reversed(messages) if isinstance(m, ModelResponse)), None)
+    text = "".join(p.content for p in response.parts if isinstance(p, TextPart)) if response else ""
+    lines = [text] if text else []
+    for call in output.calls:
+        if call.tool_name == TOOL_NAME:
+            for question in AskUserRequest.from_tool_call(call).questions:
+                options = " / ".join(option.label for option in question.options)
+                lines.append(f"Question ({question.header}): {question.question} Options: {options}")
+    return "\n".join(lines)
 
 
 def _tool_calls(messages: list[ModelMessage]) -> list[ToolCall]:

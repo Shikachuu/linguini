@@ -139,3 +139,18 @@ def test_hovering_a_chat_does_not_change_which_chat_the_link_reopens(page: Page,
     page.get_by_role("link", name="Recipes").click()
     page.get_by_role("link", name="Chat", exact=True).click()
     expect(page).to_have_url(newer_url)
+
+
+def test_assistant_questions_are_answered_in_a_form_that_survives_reload(page: Page, home: str) -> None:
+    open_new_chat(page)
+    send(page, "ask 1")
+    form = page.get_by_role("region", name="Questions from the assistant")
+    expect(form.get_by_text("Question 1?")).to_be_visible()
+    page.reload()
+    form = page.get_by_role("region", name="Questions from the assistant")
+    form.get_by_role("radio", name=re.compile(r"Vegan")).check()
+    form.get_by_role("button", name="Send answers").click()
+    expect(page.get_by_text("Done: {'Diet': ['Vegan']}")).to_be_visible()
+    expect(form.get_by_role("button", name="Send answers")).to_be_hidden()
+    page.reload()
+    expect(page.get_by_role("region", name="Questions from the assistant").get_by_text("Vegan")).to_be_visible()

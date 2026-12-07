@@ -41,6 +41,46 @@ describe("chatRequestBody", () => {
   })
 })
 
+describe("chatRequestBody with answers", () => {
+  it("sends the answered questions of the newest assistant message and nothing else", () => {
+    const answered: UIMessage = {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        { type: "text", text: "First:", state: "done" },
+        { type: "tool-list_items", toolCallId: "c0", state: "output-available", input: {}, output: [] },
+        {
+          type: "tool-ask_user_question",
+          toolCallId: "c1",
+          state: "output-available",
+          input: { questions: [] },
+          output: { answers: [{ header: "Diet", selected: ["Vegan"] }] },
+        },
+      ],
+    }
+
+    expect(chatRequestBody("t1", [user("u1", "dinner?"), answered])).toEqual({
+      id: "t1",
+      trigger: "submit-message",
+      messages: [
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-ask_user_question",
+              toolCallId: "c1",
+              state: "output-available",
+              input: {},
+              output: { answers: [{ header: "Diet", selected: ["Vegan"] }] },
+            },
+          ],
+        },
+      ],
+    })
+  })
+})
+
 describe("mergeAssistantMessages", () => {
   it("joins consecutive assistant messages into one", () => {
     const merged = mergeAssistantMessages([

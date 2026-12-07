@@ -2,6 +2,7 @@ import { isToolUIPart, validateUIMessages, type SourceUrlUIPart, type UIMessage 
 import { z } from "zod"
 import { detailOf } from "@/api/fetcher"
 import type { ThreadDetail } from "@/api/gen/model"
+import { isAskPart } from "@/lib/ask"
 
 const changeLine = z.object({
   ok: z.boolean(),
@@ -41,9 +42,22 @@ export const toolTitle = (name: string): string => {
   return TOOL_TITLES.get(name) ?? name.replaceAll("_", " ")
 }
 
+type RequestPart =
+  | { type: "text"; text: string }
+  | { type: string; toolCallId: string; state: "output-available"; input: Record<string, never>; output: unknown }
+
 export const chatRequestBody = (id: string, messages: UIMessage[]) => {
   const last = messages.at(-1)
-  const parts = (last?.parts ?? []).flatMap((part) => (part.type === "text" ? [{ type: "text", text: part.text }] : []))
+
+  const parts = (last?.parts ?? []).flatMap((part): RequestPart[] => {
+    if (part.type === "text" && last?.role === "user") return [{ type: "text", text: part.text }]
+
+    if (last?.role === "assistant" && isAskPart(part) && part.state === "output-available") {
+      return [{ type: part.type, toolCallId: part.toolCallId, state: part.state, input: {}, output: part.output }]
+    }
+
+    return []
+  })
 
   return {
     id,

@@ -35,6 +35,10 @@ Every case is a real, billed model call. Pass a dataset name, `--case NAME` to r
 
 The agent looks up recipes on the web with two tools in `src/linguini/chat/web.py`. `recipe_search` queries DuckDuckGo, with region `hu-hu` for Hungarian queries and `wt-wt` otherwise, and returns up to six results. `fetch_page` reads one of those results through pydantic-ai's page fetcher, which refuses private and local addresses, and gives the model at most 8,000 characters of markdown. It only reads URLs that `recipe_search` returned in the same run, so a planted instruction cannot make the model send household data to an arbitrary address. Each page it reads becomes a `source-url` part, and the web app lists those pages under the reply. When the run is stored, page bodies shrink to a short excerpt so later turns do not replay them. A recipe saved from a page keeps its `source_url`. Set `LINGUINI_WEB_SEARCH=false` to remove both tools. The evals and tests use fixed pages instead of DuckDuckGo.
 
+### Questions to the user
+
+The agent asks multiple-choice questions with the `ask_user_question` tool from pydantic-ai-harness's `AskUser`, wrapped in `src/linguini/chat/ask.py` with a kitchen description and a cap of four questions per call. The tool defers: the run ends with the pending call stored in history, and the web app renders it as a form. Submitting the form adds the answer as the tool part's output, and the AI SDK resubmits it to the chat endpoint. The server accepts answers only for calls pending in its stored history, checks each against the question with `ask_user_result`, redacts free-text answers and runs them through the topic gate, then resumes the run with `DeferredToolResults`. A typed message while questions are pending closes them with a "did not answer" result. On reload, `get_thread` turns pending questions from `approval-requested` back into `input-available` so the form shows again.
+
 ### Guardrails
 
 `src/linguini/chat/guard.py` adds these checks to the chat agent as pydantic-ai capabilities, so the chat endpoint and the evals run the same code:

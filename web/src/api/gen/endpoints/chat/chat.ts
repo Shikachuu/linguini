@@ -537,14 +537,15 @@ export const useDeleteThread = <TError = ErrorType<HTTPValidationError>,
 }
 
 /**
- * Send a message and stream the reply as a Vercel AI SDK data stream.
+ * Send a message, or answers to the assistant's questions, and stream the reply as a Vercel AI SDK data stream.
  *
- * Only the newest user message from the request body is used; the conversation history
- * comes from the server.
+ * Only the newest message from the request body is used; the conversation history comes from the server. A
+ * newest message from the assistant carrying answered ``ask_user_question`` parts resumes the paused run with those
+ * answers. A new user message while questions are pending closes them as skipped.
  *
  * Raises:
  *     HTTPException: 413 when the body or the message is too long, 409 when the thread already has a run in
- *         progress.
+ *         progress or no question is waiting, 422 when an answer does not fit its question.
  * @summary Chat
  */
 export const chat = async (householdId: string,

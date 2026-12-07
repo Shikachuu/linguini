@@ -1,0 +1,163 @@
+import { screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import type { UIMessage } from "ai"
+import { http, HttpResponse } from "msw"
+import { afterEach, describe, expect, it } from "vite-plus/test"
+import { ChatView } from "@/components/chat/chat-view"
+import { forgetAllThreadChats } from "@/lib/thread-chat"
+import { renderWithClient } from "@/test/render"
+import { server } from "@/test/server"
+
+const CHAT_URL = "*/api/households/h1/threads/:tid/chat"
+
+const sse = (...chunks: object[]): Response => {
+  const body = [...chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`), "data: [DONE]\n\n"].join("")
+
+  return new HttpResponse(body, {
+    headers: { "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1" },
+  })
+}
+
+const reply = (text: string): Response =>
+  sse(
+    { type: "start" },
+    { type: "text-start", id: text },
+    { type: "text-delta", id: text, delta: text },
+    { type: "text-end", id: text },
+    { type: "finish" },
+  )
+
+const DIET = {
+  header: "Diet",
+  question: "Any diet?",
+  options: [{ label: "Vegan", description: "No animal products" }, { label: "None" }],
+}
+
+const DISH = {
+  header: "Dish",
+  question: "Which dishes?",
+  options: [{ label: "Soup" }, { label: "Stew" }],
+  multi_select: true,
+}
+
+const ask = (questions: object[]): Response =>
+  sse(
+    { type: "start" },
+    { type: "tool-input-available", toolCallId: "c1", toolName: "ask_user_question", input: { questions } },
+    { type: "finish" },
+  )
+
+const scripted = (...responses: (() => Response)[]) => {
+  const bodies: unknown[] = []
+  server.use(
+    http.post(CHAT_URL, async ({ request }) => {
+      bodies.push(await request.json())
+
+      return (responses.shift() ?? (() => reply("unexpected")))()
+    }),
+  )
+
+  return bodies
+}
+
+const view = (messages: UIMessage[] = []) => <ChatView hid="h1" tid="t1" initialMessages={messages} loadedAt={0} />
+
+const input = () => screen.getByPlaceholderText("Message the kitchen")
+
+const asked = (part: UIMessage["parts"][number]): UIMessage[] => [
+  { id: "u1", role: "user", parts: [{ type: "text", text: "dinner?" }] },
+  { id: "a1", role: "assistant", parts: [part] },
+]
+
+afterEach(() => {
+  forgetAllThreadChats()
+})
+
+describe("AskUserPart", () => {
+  it("asks questions with a form and resumes the reply with the answers", async () => {
+    const bodies = scripted(
+      () => ask([DIET, DISH]),
+      () => reply("Vegan soup it is."),
+    )
+
+    renderWithClient(view())
+    await userEvent.type(input(), "dinner?{Enter}")
+    const form = await screen.findByRole("region", { name: "Questions from the assistant" })
+    const send = within(form).getByRole("button", { name: "Send answers" })
+    expect(send).toBeDisabled()
+    await userEvent.click(within(form).getByRole("radio", { name: /Vegan/u }))
+    await userEvent.click(within(form).getByRole("checkbox", { name: "Soup" }))
+    await userEvent.type(within(form).getByRole("textbox", { name: "Other answer for Dish" }), "Lecsó")
+    await userEvent.click(send)
+
+    expect(await screen.findByText("Vegan soup it is.")).toBeInTheDocument()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toMatchObject({
+      trigger: "submit-message",
+      messages: [
+        {
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-ask_user_question",
+              toolCallId: "c1",
+              state: "output-available",
+              output: {
+                answers: [
+                  { header: "Diet", selected: ["Vegan"] },
+                  { header: "Dish", custom_answer: "Lecsó" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    })
+    expect(within(form).queryByRole("button", { name: "Send answers" })).not.toBeInTheDocument()
+    expect(within(form).getByText("Lecsó")).toBeInTheDocument()
+  })
+
+  it("lets the user skip the questions", async () => {
+    const bodies = scripted(
+      () => ask([DIET]),
+      () => reply("I'll pick something."),
+    )
+
+    renderWithClient(view())
+    await userEvent.type(input(), "dinner?{Enter}")
+    await userEvent.click(await screen.findByRole("button", { name: "Skip" }))
+    expect(await screen.findByText("I'll pick something.")).toBeInTheDocument()
+    expect(bodies[1]).toMatchObject({ messages: [{ parts: [{ output: { cancelled: true } }] }] })
+    expect(screen.getByText("Declined")).toBeInTheDocument()
+  })
+
+  it("shows a reloaded pending question as a form", () => {
+    renderWithClient(
+      view(
+        asked({
+          type: "tool-ask_user_question",
+          toolCallId: "c1",
+          state: "input-available",
+          input: { questions: [DIET] },
+        }),
+      ),
+    )
+    expect(screen.getByRole("button", { name: "Send answers" })).toBeInTheDocument()
+  })
+
+  it("shows a question closed by a typed message as skipped", () => {
+    renderWithClient(
+      view(
+        asked({
+          type: "tool-ask_user_question",
+          toolCallId: "c1",
+          state: "output-available",
+          input: { questions: [DIET] },
+          output: "The user did not answer these questions and wrote a new message instead.",
+        }),
+      ),
+    )
+    expect(screen.getByText("Skipped")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Send answers" })).not.toBeInTheDocument()
+  })
+})

@@ -23,6 +23,7 @@ from pydantic_core import to_json, to_jsonable_python
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
+from linguini.chat.ask import pending_asks
 from linguini.chat.prompts import SUMMARY_INPUT, SummaryInput
 from linguini.chat.redact import redact_text
 from linguini.db import Database
@@ -84,13 +85,16 @@ async def stored_runs(
 def thread_messages(runs: Sequence[Run]) -> list[ModelMessage]:
     """Concatenate run messages into one repaired history.
 
+    When the last response asked the user a question, its unanswered calls stay open: the next request either
+    answers them or closes them.
+
     Returns:
         The messages, with dangling tool calls repaired.
     """
     messages: list[ModelMessage] = []
     for run in runs:
         messages.extend(load_messages(run.messages))
-    return repair_messages(messages)
+    return repair_messages(messages, repair_last_response=not pending_asks(messages))
 
 
 async def model_history(session: AsyncSession, thread: Thread) -> list[ModelMessage]:

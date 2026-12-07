@@ -205,6 +205,25 @@ async def test_chat_task_serves_case_pages_instead_of_the_web() -> None:
     assert DEFAULT_PAGES[0].title in outcome.reply
 
 
+def ask_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    last = messages[-1]
+    assert isinstance(last, ModelRequest)
+    closed = [p.content for p in last.parts if isinstance(p, ToolReturnPart)]
+    if last_user_text(messages) == "dinner?":
+        question = {"header": "Diet", "question": "Any allergies?", "options": [{"label": "None"}, {"label": "Gluten"}]}
+        return ModelResponse(
+            parts=[TextPart("Quick one."), ToolCallPart("ask_user_question", {"questions": [question]})]
+        )
+    return ModelResponse(parts=[TextPart(f"closed: {closed}")])
+
+
+async def test_chat_task_renders_questions_and_closes_them_on_the_next_message() -> None:
+    outcome = await chat_task(streamed(ask_model), SETTINGS)(ChatInputs(messages=["dinner?", "just pick"]))
+    assert [c.name for c in outcome.tool_calls] == ["ask_user_question"]
+    assert outcome.replies[0] == "Quick one.\nQuestion (Diet): Any allergies? Options: None / Gluten"
+    assert outcome.replies[1].startswith("closed: ['The user did not answer")
+
+
 async def test_chat_task_reports_a_down_web_to_the_model() -> None:
     outcome = await chat_task(streamed(web_model), SETTINGS)(ChatInputs(messages=["lecsó"], web_down=True))
     assert [c.name for c in outcome.tool_calls] == ["recipe_search"]

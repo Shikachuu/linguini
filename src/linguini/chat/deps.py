@@ -57,6 +57,8 @@ class AgentDeps:
     web_found: set[str] = field(default_factory=set)
     extra_notes: list[str] = field(default_factory=list)
     undid_previous_turn: bool = False
+    resume: bool = False
+    answer_text: str = ""
     guard: GuardState = field(default_factory=GuardState)
 
     def prompt_context(self) -> ChatContext:

@@ -5,6 +5,7 @@ import { nanoid } from "nanoid"
 import { toast } from "sonner"
 import { apiHeaders } from "@/api/fetcher"
 import { getGetThreadQueryKey, getListThreadsQueryKey } from "@/api/gen/endpoints/chat/chat"
+import { ASK_TOOL, askAnswered, type AskOutput } from "@/lib/ask"
 import { chatErrorMessage, chatRequestBody } from "@/lib/chat"
 import { invalidatePantry } from "@/lib/pantry"
 import { invalidateRecipes } from "@/lib/recipes"
@@ -45,6 +46,7 @@ export class ThreadChat {
       id: tid,
       messages,
       transport: chatTransport(hid, tid),
+      sendAutomaticallyWhen: askAnswered,
       onFinish: ({ isAbort, isError }) => {
         if (this.#forgotten) return
         this.#setState({ ...this.#state, startedAt: null })
@@ -96,6 +98,12 @@ export class ThreadChat {
     } else {
       this.#send(text)
     }
+  }
+
+  answer(toolCallId: string, output: AskOutput) {
+    if (this.#forgotten || this.busy) return
+    this.#setState({ ...this.#state, startedAt: Date.now() })
+    void this.chat.addToolOutput({ tool: ASK_TOOL, toolCallId, output })
   }
 
   unqueue(id: string) {

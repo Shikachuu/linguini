@@ -14,6 +14,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.tools import ToolDefinition
 
 from linguini.chat.prompts import REPLY_LANGUAGE
 from linguini.chat.web import SearchHit, WebError, WebPage
@@ -68,6 +69,19 @@ def streamed(respond: Callable[[list[ModelMessage], AgentInfo], ModelResponse]) 
     return FunctionModel(respond, stream_function=stream)
 
 
+def questions(count: int) -> list[dict]:
+    headers = ["Diet", "Dish", "Portions", "Spice", "Time"]
+    return [
+        {
+            "header": headers[i],
+            "question": f"Question {i + 1}?",
+            "options": [{"label": "Vegan", "description": "No animal products"}, {"label": "None"}],
+            "multi_select": i == 1,
+        }
+        for i in range(count)
+    ]
+
+
 def amount(text: str) -> dict:
     qty, unit, name = text.split(" ", 2)
     return {"items": [{"name": name, "quantity": float(qty), "unit": unit}]}
@@ -80,10 +94,12 @@ class Scripted:
     gate: asyncio.Event | None = None
     gate_loop: asyncio.AbstractEventLoop | None = None
     settings_seen: list[object] = field(default_factory=list)
+    tools_seen: list[list[ToolDefinition]] = field(default_factory=list)
 
     async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
         self.seen.append(list(messages))
         self.settings_seen.append(info.model_settings)
+        self.tools_seen.append(list(info.function_tools))
         prompt = last_user_text(messages)
         last = messages[-1]
         if retries := retry_parts(last):
@@ -166,6 +182,10 @@ class Scripted:
                 yield call("kifli_search_products", {"query": prompt[5:]}, "call-shop")
             else:
                 yield f"shop tools: {sorted(t for t in tools if t.startswith('kifli'))} not connected"
+        elif prompt.startswith("ask "):
+            count = int(prompt[4:])
+            yield "Before I suggest anything: "
+            yield call("ask_user_question", {"questions": questions(count)}, "call-ask")
         elif prompt.startswith("web "):
             yield call("recipe_search", {"query": prompt[4:], "language": "hu"}, "call-search")
         elif prompt.startswith("fetch "):

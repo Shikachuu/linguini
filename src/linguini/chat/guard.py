@@ -32,6 +32,7 @@ from pydantic_ai_harness import GuardrailResult, InputGuardrail, PromptInjection
 from pydantic_ai_harness.guardrails import ToolCallInfo, ToolGuardrail, ToolResultInfo
 from pydantic_core import to_jsonable_python
 
+from linguini.chat.ask import TOO_MANY_QUESTIONS, too_many_questions
 from linguini.chat.deps import AgentDeps
 from linguini.chat.prompts import TOPIC_SPEC
 from linguini.chat.redact import DETECTORS, ReleaseBuffer, leak_at, redact_text, redact_value, screen
@@ -196,6 +197,10 @@ def topic_gate(gate: Agent[None, GateVerdict]) -> Callable[[RunContext[AgentDeps
 
     async def guard(ctx: RunContext[AgentDeps], prompt: str) -> GuardrailResult:
         state = ctx.deps.guard
+        if ctx.deps.resume:
+            if not ctx.deps.answer_text:
+                return GuardrailResult.allow()
+            prompt = ctx.deps.answer_text
         try:
             async with asyncio.timeout(GATE_TIMEOUT):
                 verdict = await classify(gate, prompt, earlier_exchange(ctx.messages))
@@ -227,13 +232,15 @@ def redact_tool_result(info: ToolResultInfo) -> GuardrailResult:
 
 
 def leak_free_args(canary: str) -> Callable[[ToolCallInfo], GuardrailResult]:
-    """A tool argument guard that blocks calls writing the instructions into household data.
+    """A tool argument guard that blocks calls writing the instructions into household data, and overlong questions.
 
     Returns:
         The guard function.
     """
 
     def guard(info: ToolCallInfo) -> GuardrailResult:
+        if too_many_questions(info.name, info.args):
+            return GuardrailResult.block(TOO_MANY_QUESTIONS)
         args = json.dumps(dict(info.args), ensure_ascii=False, default=str)
         return GuardrailResult.allow() if leak_at(args, canary) is None else GuardrailResult.block(LEAKING_CALL_MESSAGE)
 
