@@ -59,7 +59,7 @@ def deps(tmp_path: Path, **overrides) -> AgentDeps:
             {"kifli_broken": True},
             HEAD + "\nKifli is disconnected; ask the user to reconnect it in settings before using Kifli tools.",
         ),
-        ({"kifli_server": object()}, HEAD),
+        ({"kifli_server": "http://kifli.test/mcp"}, HEAD),
         (
             {"extra_notes": ["Kifli is temporarily unreachable.", "Second note."]},
             HEAD + "\n" + NOT_CONNECTED + "\nKifli is temporarily unreachable.\nSecond note.",

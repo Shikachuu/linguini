@@ -6,6 +6,8 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from pydantic_ai.mcp import MCPToolsetClient
+
 from linguini.chat.prompts import ChatContext
 from linguini.db import Database
 from linguini.kifli.oauth import LiveConnection
@@ -46,7 +48,7 @@ class AgentDeps:
     inventory_snapshot: str = ""
     kifli: LiveConnection | None = None
     kifli_broken: bool = False
-    kifli_server: object | None = None
+    kifli_server: MCPToolsetClient | None = None
     extra_notes: list[str] = field(default_factory=list)
     undid_previous_turn: bool = False
     guard: GuardState = field(default_factory=GuardState)
