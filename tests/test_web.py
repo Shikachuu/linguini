@@ -15,7 +15,15 @@ from linguini.app import create_app
 from linguini.chat import web as web_module
 from linguini.chat.guard import BLOCKED_TOOL_MESSAGE, STORED_PAGE_CHARS
 from linguini.chat.redact import redact_value
-from linguini.chat.web import MAX_URL_CHARS, SEARCH_UNAVAILABLE, LiveWeb, WebError, WebPage, source_id
+from linguini.chat.web import (
+    MAX_URL_CHARS,
+    SEARCH_UNAVAILABLE,
+    LiveWeb,
+    WebError,
+    WebPage,
+    source_id,
+    without_navigation,
+)
 from linguini.config import Settings
 
 pytestmark = pytest.mark.usefixtures("providers")
@@ -123,19 +131,19 @@ def test_web_tools_are_hidden_when_search_is_off(settings: Settings, scripted: S
 
 class FakeDDGS:
     rows: ClassVar[list[dict[str, Any]]] = []
-    error: ClassVar[Exception | None] = None
+    errors: ClassVar[list[Exception]] = []
     calls: ClassVar[list[dict[str, Any]]] = []
 
     def text(self, query: str, **kwargs: Any) -> list[dict[str, Any]]:
         FakeDDGS.calls.append({"query": query, **kwargs})
-        if FakeDDGS.error is not None:
-            raise FakeDDGS.error
+        if FakeDDGS.errors:
+            raise FakeDDGS.errors.pop(0)
         return FakeDDGS.rows
 
 
 @pytest.fixture
 def ddgs(monkeypatch: pytest.MonkeyPatch) -> type[FakeDDGS]:
-    FakeDDGS.rows, FakeDDGS.error, FakeDDGS.calls = [], None, []
+    FakeDDGS.rows, FakeDDGS.errors, FakeDDGS.calls = [], [], []
     monkeypatch.setattr(web_module, "DDGS", FakeDDGS)
     return FakeDDGS
 
@@ -152,9 +160,10 @@ async def test_live_search_maps_results(ddgs: type[FakeDDGS]) -> None:
 async def test_live_search_turns_ddgs_errors_into_web_errors(ddgs: type[FakeDDGS]) -> None:
     from ddgs.exceptions import RatelimitException
 
-    ddgs.error = RatelimitException("slow down")
+    ddgs.errors = [RatelimitException("slow down"), RatelimitException("slow down")]
     with pytest.raises(WebError, match="RatelimitException"):
         await LiveWeb().search("lecsó", "hu-hu")
+    assert len(ddgs.calls) == 2
 
 
 @pytest.mark.anyio
@@ -172,11 +181,13 @@ async def test_live_fetch_rejects_binary_pages_and_local_urls(monkeypatch: pytes
 
 
 @pytest.mark.anyio
-async def test_live_search_treats_no_results_as_an_empty_list(ddgs: type[FakeDDGS]) -> None:
+async def test_live_search_tries_again_when_every_engine_failed(ddgs: type[FakeDDGS]) -> None:
     from ddgs.exceptions import DDGSException
 
-    ddgs.error = DDGSException("No results found.")
-    assert await LiveWeb().search("xyzzy", "hu-hu") == []
+    ddgs.errors = [DDGSException("No results found.")]
+    ddgs.rows = [{"title": "Lecsó", "href": "https://nosalty.test/lecso", "body": "x"}]
+    assert [h["url"] for h in await LiveWeb().search("lecsó", "hu-hu")] == ["https://nosalty.test/lecso"]
+    assert len(ddgs.calls) == 2
 
 
 def test_search_keeps_six_https_hits_with_short_titles(client, home, thread, scripted: Scripted, fake_web) -> None:
@@ -279,3 +290,28 @@ def test_search_drops_hits_too_long_to_fetch(client, home, thread, scripted: Scr
     chat(client, home, thread, "web paprikás csirke")
     hits = next(p for m in scripted.seen[1] for p in getattr(m, "parts", []) if isinstance(p, ToolReturnPart)).content
     assert [h["url"] for h in hits] == [longest]
+
+
+def test_navigation_lines_are_dropped_from_fetched_pages() -> None:
+    page = "\n".join(
+        [
+            "# Lecsó",
+            "* [Receptek](/receptek)",
+            "* [Karácsony](https://x.test/karacsony) | [Vega](https://x.test/vega)",
+            "![logo](/logo.png)",
+            "",
+            "",
+            "",
+            "Hozzávalók: 1 kg [paprika](/hozzavalo/paprika), 2 hagyma.",
+        ]
+    )
+    assert without_navigation(page) == "# Lecsó\n\nHozzávalók: 1 kg paprika, 2 hagyma."
+
+
+@pytest.mark.anyio
+async def test_live_search_tries_again_when_no_hit_is_https(ddgs: type[FakeDDGS]) -> None:
+    relative = [{"title": "Lecsó", "href": "/go/v1/abc", "body": "x"}]
+    ddgs.rows = relative
+    with pytest.raises(WebError, match="no https results"):
+        await LiveWeb().search("lecsó", "hu-hu")
+    assert len(ddgs.calls) == 2

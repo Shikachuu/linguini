@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, TypedDict
@@ -25,12 +26,13 @@ log = logging.getLogger(__name__)
 MAX_HITS = 6
 MAX_URL_CHARS = 400
 TITLE_CHARS = 120
-NO_RESULTS = "No results found."
-PAGE_CHARS = 8_000
+SEARCH_ATTEMPTS = 2
+PAGE_CHARS = 12_000
+RAW_PAGE_CHARS = 80_000
 FETCH_TIMEOUT = 10
 FETCH_MAX_BYTES = 5 * 1024 * 1024
 SNIPPET_CHARS = 300
-REGIONS: dict[str, str] = {"hu": "hu-hu", "en": "wt-wt"}
+REGIONS: dict[str, str] = {"hu": "hu-hu", "en": "us-en"}
 SEARCH_UNAVAILABLE = "Web search is unavailable right now. Answer from your own knowledge and say it has no source."
 
 
@@ -68,8 +70,29 @@ class WebClient(Protocol):
 
 def _fetcher() -> WebFetchLocalTool:
     return WebFetchLocalTool(
-        max_content_length=PAGE_CHARS, allow_local_urls=False, timeout=FETCH_TIMEOUT, max_download_bytes=FETCH_MAX_BYTES
+        max_content_length=RAW_PAGE_CHARS,
+        allow_local_urls=False,
+        timeout=FETCH_TIMEOUT,
+        max_download_bytes=FETCH_MAX_BYTES,
     )
+
+
+MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+LIST_MARKERS = " \t*-+#|>"
+
+
+def without_navigation(markdown: str) -> str:
+    """Drop lines that hold nothing but links, such as menus and footers, and keep only the text of other links.
+
+    Returns:
+        The page text, with recipe content much closer to the start.
+    """
+    kept = []
+    for line in markdown.splitlines():
+        if MARKDOWN_LINK.search(line) and not MARKDOWN_LINK.sub("", line).strip(LIST_MARKERS):
+            continue
+        kept.append(MARKDOWN_LINK.sub(r"\1", line))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
 @dataclass
@@ -79,34 +102,42 @@ class LiveWeb:
     _fetcher: WebFetchLocalTool = field(default_factory=_fetcher)
 
     async def search(self, query: str, region: str) -> list[SearchHit]:
-        """Search DuckDuckGo in a worker thread, since its client blocks.
+        """Search through ddgs in a worker thread, since its client blocks, trying once more after a failure.
+
+        ddgs reports every engine failing, including rate limits and blocks, as "No results found.", so that is a
+        failure here too.
 
         Returns:
             Up to ``MAX_HITS`` results.
 
         Raises:
-            WebError: when DuckDuckGo fails or rate-limits.
+            WebError: when every attempt fails.
         """
 
         def run() -> list[dict[str, Any]]:
             return DDGS().text(query, region=region, safesearch="moderate", max_results=MAX_HITS)
 
-        try:
-            rows = await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
-        except DDGSException as exc:
-            if str(exc) == NO_RESULTS:
-                return []
-            raise WebError(type(exc).__name__) from exc
-        return [
-            SearchHit(title=str(r.get("title", "")), url=str(r.get("href", "")), snippet=str(r.get("body", "")))
-            for r in rows
-        ]
+        failure = "no https results"
+        for _ in range(SEARCH_ATTEMPTS):
+            try:
+                rows = await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
+            except DDGSException as exc:
+                failure = f"{type(exc).__name__}: {str(exc)[:120]}"
+                continue
+            hits = [
+                SearchHit(title=str(r.get("title", "")), url=str(r.get("href", "")), snippet=str(r.get("body", "")))
+                for r in rows
+                if str(r.get("href", "")).startswith("https://")
+            ]
+            if hits:
+                return hits
+        raise WebError(failure)
 
     async def fetch(self, url: str) -> WebPage:
         """Fetch a page and convert it to markdown.
 
         Returns:
-            The page, cut to ``PAGE_CHARS`` characters.
+            The page without navigation lines; the tool cuts it to ``PAGE_CHARS`` characters.
 
         Raises:
             WebError: when the page cannot be read or is not text.
@@ -117,7 +148,7 @@ class LiveWeb:
             raise WebError(str(exc)) from exc
         if isinstance(result, BinaryContent):
             raise WebError(f"not a text page ({result.media_type})")
-        return WebPage(url=result["url"], title=result["title"], content=result["content"])
+        return WebPage(url=result["url"], title=result["title"], content=without_navigation(result["content"]))
 
 
 def _citable(url: str) -> bool:
