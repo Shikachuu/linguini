@@ -69,8 +69,14 @@ export class ThreadChat {
         this.#sentAnswers = new Set()
 
         if (isError || isAbort) {
-          if (isError && sentAnswers.size > 0) this.chat.messages = reopenAsks(this.chat.messages, sentAnswers)
           this.#returnQueued()
+
+          if (isError && sentAnswers.size > 0) {
+            this.chat.messages = reopenAsks(this.chat.messages, sentAnswers)
+
+            return
+          }
+
           this.#interrupted = true
 
           return
@@ -139,6 +145,7 @@ export class ThreadChat {
   sync(messages: UIMessage[], loadedAt: number) {
     if (this.#interrupted || this.busy || this.#state.queued.length > 0 || loadedAt <= this.#syncedAt) return
     this.#syncedAt = loadedAt
+    this.#answered = new Set()
     this.chat.messages = messages
   }
 

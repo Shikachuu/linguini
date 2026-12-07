@@ -259,3 +259,21 @@ def test_a_saved_source_must_be_a_page_read_in_the_conversation(client, home, th
 async def test_live_fetch_refuses_a_host_that_resolves_to_a_private_address() -> None:
     with pytest.raises(WebError, match=r"(?i)private|local|not allowed"):
         await LiveWeb().fetch("https://localhost/recipes")
+
+
+def test_a_saved_source_matches_its_page_after_url_normalization(client, home, thread, fake_web: FakeWeb) -> None:
+    fake_web.pages = {"https://Receptek.test": WebPage(url="", title="Főoldal", content="x")}
+    chat(client, home, thread, "web főoldal")
+    chat(client, home, thread, "save from https://receptek.test")
+    saved = client.get(f"/api/households/{home}/recipes").json()
+    assert [r["source_url"] for r in saved] == ["https://receptek.test/"]
+
+
+def test_search_drops_hits_too_long_to_fetch(client, home, thread, scripted: Scripted, fake_web: FakeWeb) -> None:
+    fake_web.pages = {
+        "https://receptek.test/" + "a" * 600: WebPage(url="", title="Long", content="x"),
+        PAGE: WebPage(url=PAGE, title="Paprikás csirke", content="x"),
+    }
+    chat(client, home, thread, "web paprikás csirke")
+    hits = next(p for m in scripted.seen[1] for p in getattr(m, "parts", []) if isinstance(p, ToolReturnPart)).content
+    assert [h["url"] for h in hits] == [PAGE]

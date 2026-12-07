@@ -47,16 +47,19 @@ class RecipeData(BaseModel):
     source_title: str | None = Field(default=None, max_length=120, description="That page's title")
 
     def apply_to(self, recipe: Recipe) -> None:
-        """Copy the normalized content onto a row; the source changes only when the caller sent it."""
+        """Copy the normalized content onto a row."""
         recipe.title = self.title.strip()
         if "source_url" in self.model_fields_set:
-            title = " ".join((self.source_title or "").split())
-            recipe.source_url = str(self.source_url) if self.source_url else None
-            recipe.source_title = (title or None) if self.source_url else None
+            self._apply_source(recipe)
         recipe.servings = self.servings
         recipe.ingredients = [i.model_dump() for i in self.ingredients]
         recipe.steps = [s.strip()[:1000] for s in self.steps if s.strip()]
         recipe.allergens = sorted({a.strip().lower()[:40] for a in self.allergens if a.strip()})
+
+    def _apply_source(self, recipe: Recipe) -> None:
+        title = " ".join((self.source_title or "").split())
+        recipe.source_url = str(self.source_url) if self.source_url else None
+        recipe.source_title = (title or None) if self.source_url else None
 
 
 def ingredients_of(recipe: Recipe) -> list[Ingredient]:

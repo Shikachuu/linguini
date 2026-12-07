@@ -23,6 +23,7 @@ from linguini.chat.redact import redact_text
 log = logging.getLogger(__name__)
 
 MAX_HITS = 6
+MAX_URL_CHARS = 400
 TITLE_CHARS = 120
 NO_RESULTS = "No results found."
 PAGE_CHARS = 8_000
@@ -119,6 +120,10 @@ class LiveWeb:
         return WebPage(url=result["url"], title=result["title"], content=result["content"])
 
 
+def _citable(url: str) -> bool:
+    return url.startswith("https://") and len(url) <= MAX_URL_CHARS and redact_text(url) == url
+
+
 def found_urls(messages: Sequence[ModelMessage]) -> set[str]:
     """URLs that recipe_search returned since the user's last message, so a run resumed after a question can read them.
 
@@ -193,7 +198,7 @@ async def recipe_search(
     except WebError as exc:
         log.error("recipe search failed for run %s: %s", ctx.deps.run_id, exc)
         return SEARCH_UNAVAILABLE
-    hits = [h for h in hits if h["url"].startswith("https://") and redact_text(h["url"]) == h["url"]][:MAX_HITS]
+    hits = [h for h in hits if _citable(h["url"])][:MAX_HITS]
     ctx.deps.web_found.update(h["url"] for h in hits)
     return [SearchHit(title=h["title"][:TITLE_CHARS], url=h["url"], snippet=h["snippet"][:SNIPPET_CHARS]) for h in hits]
 

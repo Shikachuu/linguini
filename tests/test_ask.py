@@ -243,3 +243,17 @@ def test_answers_are_trimmed_and_format_characters_dropped(client, home, thread,
     custom = {"answers": [{"header": " Diet ", "custom_answer": "Ve\u200dgan cook \U0001f469\u200d\U0001f373"}]}
     assert answer(client, home, thread, ("call-ask", custom)).status_code == 200
     assert [p.content for p in returns_seen(scripted)] == [{"Diet": ["Vegan cook \U0001f469\U0001f373"]}]
+
+
+@pytest.mark.parametrize("blank", ["   ", "\u200b\u200d"])
+def test_an_answer_that_is_blank_after_cleaning_is_rejected(client, home, thread, blank: str) -> None:
+    chat(client, home, thread, "ask 1")
+    response = answer(client, home, thread, ("call-ask", {"answers": [{"header": "Diet", "custom_answer": blank}]}))
+    assert response.status_code == 422
+
+
+def test_spaces_inside_an_answer_are_kept(client, home, thread, scripted: Scripted) -> None:
+    chat(client, home, thread, "ask 1")
+    custom = {"answers": [{"header": "Diet", "custom_answer": "100\u00a0g\ttofu"}]}
+    assert answer(client, home, thread, ("call-ask", custom)).status_code == 200
+    assert [p.content for p in returns_seen(scripted)] == [{"Diet": ["100\u00a0g tofu"]}]

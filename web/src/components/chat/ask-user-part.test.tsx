@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react"
+import { QueryClient } from "@tanstack/react-query"
+import { act, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { UIMessage } from "ai"
 import { http, HttpResponse } from "msw"
 import { afterEach, describe, expect, it } from "vite-plus/test"
 import { ChatView } from "@/components/chat/chat-view"
-import { forgetAllThreadChats } from "@/lib/thread-chat"
+import { forgetAllThreadChats, threadChat } from "@/lib/thread-chat"
 import { renderWithClient } from "@/test/render"
 import { server } from "@/test/server"
 
@@ -209,6 +210,37 @@ describe("AskUserPart closing", () => {
       ),
     )
     expect(screen.getByText("Skipped")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Send answers" })).not.toBeInTheDocument()
+  })
+})
+
+describe("AskUserPart after a failed answer", () => {
+  it("lets the server's thread replace the form when the question was already answered", async () => {
+    const pending = asked({
+      type: "tool-ask_user_question",
+      toolCallId: "c1",
+      state: "input-available",
+      input: { questions: [DIET] },
+    })
+
+    scripted(() => HttpResponse.json({ detail: "No question is waiting for an answer" }, { status: 409 }))
+    renderWithClient(view(pending))
+    await userEvent.click(screen.getByRole("radio", { name: /Vegan/u }))
+    await userEvent.click(screen.getByRole("button", { name: "Send answers" }))
+    expect(await screen.findByRole("button", { name: "Send answers" })).toBeInTheDocument()
+
+    const answeredElsewhere = asked({
+      type: "tool-ask_user_question",
+      toolCallId: "c1",
+      state: "output-available",
+      input: { questions: [DIET] },
+      output: { Diet: ["None"] },
+    })
+
+    act(() => {
+      threadChat(new QueryClient(), "h1", "t1", [], 0).sync(answeredElsewhere, Date.now())
+    })
+    expect(await screen.findByText("None")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Send answers" })).not.toBeInTheDocument()
   })
 })

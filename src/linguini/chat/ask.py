@@ -165,7 +165,12 @@ def printable(text: str) -> str:
     Returns:
         The text without them.
     """
-    return "".join(c for c in text if unicodedata.category(c) != "Cf" and (c == "\n" or c.isprintable()))
+    return "".join(c for c in text.replace("\t", " ") if _shown(c))
+
+
+def _shown(char: str) -> bool:
+    category = unicodedata.category(char)
+    return category != "Cf" and (char == "\n" or category == "Zs" or char.isprintable())
 
 
 @dataclass(frozen=True)

@@ -13,3 +13,4 @@ web/dist/
 test-results/
 *.p8
 evals/reports/
+.coverage
