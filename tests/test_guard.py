@@ -43,7 +43,7 @@ from linguini.chat.guard import (
 )
 from linguini.chat.redact import LEAK_PHRASES, ReleaseBuffer, leak_at, redact_text, redact_value, screen
 from linguini.config import Settings
-from linguini.db import Database
+from linguini.db import Database, run_migrations
 
 pytestmark = pytest.mark.anyio
 
@@ -163,8 +163,9 @@ def test_tool_arguments_carrying_the_canary_are_blocked() -> None:
 
 
 def deps(tmp_path: Path) -> AgentDeps:
+    run_migrations(tmp_path / "agent.db")
     return AgentDeps(
-        db=Database(tmp_path / "unused.db"),
+        db=Database(tmp_path / "agent.db"),
         household_id=uuid.uuid7(),
         household_name="Kovács",
         member_names=["Anna", "Béla"],

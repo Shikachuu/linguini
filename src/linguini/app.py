@@ -32,6 +32,8 @@ from linguini.db import Database, ReadSession, run_migrations, utcnow
 from linguini.households.router import router as households_router
 from linguini.inventory.router import router as inventory_router
 from linguini.kifli.router import router as kifli_router
+from linguini.memory import service as memory
+from linguini.memory.router import router as memory_router
 from linguini.models import OAuthState, Run, RunStatus, Session
 from linguini.recipes.router import router as recipes_router
 from linguini.web import mount_spa
@@ -47,6 +49,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.db = Database(settings.database_path)
     await app.state.db.run_write(fail_interrupted_runs)
     await app.state.db.run_write(sweep_expired)
+    await app.state.db.run_write(memory.purge)
     app.state.http = httpx.AsyncClient()
     app.state.jwks = JwksCache(app.state.http)
     try:
@@ -148,6 +151,7 @@ def create_app(
     app.include_router(chat_router)
     app.include_router(recipes_router)
     app.include_router(kifli_router)
+    app.include_router(memory_router)
     mount_spa(app, settings.static_dir)
     return app
 

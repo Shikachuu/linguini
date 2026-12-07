@@ -26,6 +26,10 @@ export const RecipeOut = zod.object({
   "source": zod.enum(['chat', 'manual']).describe('Where a recipe came from.'),
   "source_url": zod.union([zod.string(),zod.null()]),
   "source_title": zod.union([zod.string(),zod.null()]),
+  "conflicts": zod.array(zod.object({
+  "allergen": zod.string(),
+  "people": zod.array(zod.string())
+}).describe('A recipe allergen that people in the household must avoid.')),
   "created_at": zod.iso.datetime({"offset":true}),
   "updated_at": zod.iso.datetime({"offset":true})
 }).describe('A stored recipe.')

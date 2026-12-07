@@ -12,6 +12,7 @@ CHAT_SPEC = PROMPTS_DIR / "chat.yaml"
 SUMMARY_SPEC = PROMPTS_DIR / "summary.yaml"
 TOPIC_SPEC = PROMPTS_DIR / "topic_gate.yaml"
 REPLY_LANGUAGE = (PROMPTS_DIR / "reply_language.md").read_text(encoding="utf-8").strip()
+MEMORY_GUIDANCE = (PROMPTS_DIR / "memory_guidance.md").read_text(encoding="utf-8").strip()
 
 
 class ChatContext(BaseModel):
@@ -26,6 +27,8 @@ class ChatContext(BaseModel):
     inventory_snapshot: str = ""
     kifli_broken: bool = False
     kifli_missing: bool = False
+    profile: str = ""
+    profile_questions: list[str] = []
     notes: list[str] = []
 
 

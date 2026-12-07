@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, BeforeValidator, Field, HttpUrl, field_validator
@@ -15,7 +15,16 @@ from linguini.chat.web import fetched_urls
 from linguini.db import UTCInput
 from linguini.inventory import service
 from linguini.inventory.units import Unit, format_quantity, parse_unit
-from linguini.models import EventCause, InventoryItem, Recipe, RecipeSource
+from linguini.memory import service as memory
+from linguini.models import (
+    EventCause,
+    HouseholdMemory,
+    InventoryItem,
+    MemoryKind,
+    MemorySource,
+    Recipe,
+    RecipeSource,
+)
 from linguini.recipes import service as recipes
 from linguini.recipes.service import MAX_SERVINGS, RecipeData
 
@@ -272,12 +281,15 @@ async def undo(
 recipe_toolset: FunctionToolset[AgentDeps] = FunctionToolset(id="recipes")
 
 
-def _recipe_view(recipe: Recipe, *, full: bool) -> dict[str, Any]:
+def _recipe_view(recipe: Recipe, profile: list[HouseholdMemory], *, full: bool) -> dict[str, Any]:
     view: dict[str, Any] = {
         "id": str(recipe.id),
         "title": recipe.title,
         "servings": recipe.servings,
         "allergens": recipe.allergens,
+        "conflicts": [
+            {"allergen": c.allergen, "people": c.people} for c in memory.allergen_conflicts(profile, recipe.allergens)
+        ],
     }
     if full:
         view["ingredients"] = recipe.ingredients
@@ -299,7 +311,8 @@ async def list_recipes(
     """
     async with ctx.deps.db.read_session() as session:
         rows = await recipes.list_recipes(session, ctx.deps.household_id, query)
-    return [_recipe_view(r, full=False) for r in rows]
+        profile = await memory.active_memories(session, ctx.deps.household_id)
+    return [_recipe_view(r, profile, full=False) for r in rows]
 
 
 @recipe_toolset.tool
@@ -320,7 +333,8 @@ async def get_recipe(ctx: RunContext[AgentDeps], recipe_id: Annotated[str, Field
             recipe = await recipes.get_recipe(session, ctx.deps.household_id, _recipe_uuid(recipe_id))
         except HTTPException as exc:
             raise ModelRetry(str(exc.detail)) from exc
-    return _recipe_view(recipe, full=True)
+        profile = await memory.active_memories(session, ctx.deps.household_id)
+    return _recipe_view(recipe, profile, full=True)
 
 
 @recipe_toolset.tool
@@ -346,8 +360,9 @@ async def save_recipe(ctx: RunContext[AgentDeps], recipe: Annotated[RecipeData, 
         row = await recipes.create_recipe(
             session, d.household_id, recipe, source=RecipeSource.CHAT, thread_id=d.thread_id
         )
+        profile = await memory.active_memories(session, d.household_id)
         await session.commit()
-    return _recipe_view(row, full=False)
+    return _recipe_view(row, profile, full=False)
 
 
 @recipe_toolset.tool
@@ -376,10 +391,11 @@ async def cook_recipe(
             row, batch = await recipes.cook_recipe(
                 session, d.household_id, _recipe_uuid(recipe_id), _actor(ctx, EventCause.COOK), servings
             )
+            profile = await memory.active_memories(session, d.household_id)
             await session.commit()
     except HTTPException as exc:
         raise ModelRetry(str(exc.detail)) from exc
-    return {"recipe": _recipe_view(row, full=False), **_batch_view(batch)}
+    return {"recipe": _recipe_view(row, profile, full=False), **_batch_view(batch)}
 
 
 def _read_pages(ctx: RunContext[AgentDeps]) -> set[str]:
@@ -391,3 +407,60 @@ def _recipe_uuid(value: str) -> uuid.UUID:
         return uuid.UUID(value)
     except ValueError as exc:
         raise ModelRetry("recipe_id must be an id returned by list_recipes or save_recipe.") from exc
+
+
+memory_toolset: FunctionToolset[AgentDeps] = FunctionToolset(id="memory")
+
+
+class RestrictionKey(BaseModel):
+    """An allergy, intolerance or diet line of the household profile."""
+
+    kind: Literal["allergy", "intolerance", "diet"]
+    person: Annotated[str, Field(max_length=80)] | None = Field(
+        default=None, description="The name on the line, or null for everyone"
+    )
+    value: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+@memory_toolset.tool
+async def forget_restriction(
+    ctx: RunContext[AgentDeps], entries: Annotated[list[RestrictionKey], JsonArg], user_confirmed: bool
+) -> dict[str, Any]:
+    """Remove allergies, intolerances or diets from the household profile.
+
+    Only call this after the user explicitly confirmed the removal in this conversation; to correct a fact, remove
+    it here and then write the corrected line with write_memory.
+
+    Args:
+        entries: The lines to remove, by kind, person and value as the profile shows them.
+        user_confirmed: True only if the user explicitly confirmed removing these entries.
+
+    Returns:
+        Per-entry outcomes with ids for undo.
+
+    Raises:
+        ModelRetry: when the user has not confirmed or no entry matches.
+    """
+    if not user_confirmed:
+        raise ModelRetry("Ask the user to confirm removing these entries first.")
+    d = ctx.deps
+    actor = memory.MemoryActor(MemorySource.CHAT, d.user_id, d.thread_id, d.run_id, ctx.tool_call_id)
+    missing: list[str] = []
+    async with d.db.write_lock, d.db.write_session() as session:
+        write = memory.MemoryWrite(session, d.household_id, actor)
+        for entry in entries:
+            try:
+                key = memory.MemoryIn(kind=MemoryKind(entry.kind), person=entry.person, value=entry.value)
+            except ValueError:
+                missing.append(entry.value)
+                continue
+            row = await memory.find_restriction(write, key)
+            if row is None:
+                missing.append(f"{entry.person or memory.EVERYONE} - {entry.value} ({entry.kind})")
+            else:
+                await write.forget(row.id)
+        if not write.changes:
+            raise ModelRetry(f"No such entries in the profile: {', '.join(missing)}; use the lines as shown.")
+        await write.finish()
+        await session.commit()
+    return {"results": [c.view() for c in write.changes], "not_found": missing}
