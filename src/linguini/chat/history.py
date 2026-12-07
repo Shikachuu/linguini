@@ -85,16 +85,14 @@ async def stored_runs(
 def thread_messages(runs: Sequence[Run]) -> list[ModelMessage]:
     """Concatenate run messages into one repaired history.
 
-    When the last response asked the user a question, its unanswered calls stay open: the next request either
-    answers them or closes them.
-
     Returns:
         The messages, with dangling tool calls repaired.
     """
     messages: list[ModelMessage] = []
     for run in runs:
         messages.extend(load_messages(run.messages))
-    return repair_messages(messages, repair_last_response=not pending_asks(messages))
+    awaiting_answer = bool(pending_asks(messages))
+    return repair_messages(messages, repair_last_response=not awaiting_answer)
 
 
 async def model_history(session: AsyncSession, thread: Thread) -> list[ModelMessage]:

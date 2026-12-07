@@ -72,6 +72,7 @@ export class ThreadChat {
           this.#returnQueued()
 
           if (isError && sentAnswers.size > 0) {
+            this.#interrupted = false
             this.chat.messages = reopenAsks(this.chat.messages, sentAnswers)
 
             return

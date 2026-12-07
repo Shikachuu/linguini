@@ -15,7 +15,7 @@ from linguini.app import create_app
 from linguini.chat import web as web_module
 from linguini.chat.guard import BLOCKED_TOOL_MESSAGE, STORED_PAGE_CHARS
 from linguini.chat.redact import redact_value
-from linguini.chat.web import SEARCH_UNAVAILABLE, LiveWeb, WebError, WebPage, source_id
+from linguini.chat.web import MAX_URL_CHARS, SEARCH_UNAVAILABLE, LiveWeb, WebError, WebPage, source_id
 from linguini.config import Settings
 
 pytestmark = pytest.mark.usefixtures("providers")
@@ -270,10 +270,12 @@ def test_a_saved_source_matches_its_page_after_url_normalization(client, home, t
 
 
 def test_search_drops_hits_too_long_to_fetch(client, home, thread, scripted: Scripted, fake_web: FakeWeb) -> None:
+    base = "https://receptek.test/"
+    longest = base + "a" * (MAX_URL_CHARS - len(base))
     fake_web.pages = {
-        "https://receptek.test/" + "a" * 600: WebPage(url="", title="Long", content="x"),
-        PAGE: WebPage(url=PAGE, title="Paprikás csirke", content="x"),
+        longest + "b": WebPage(url="", title="Too long", content="x"),
+        longest: WebPage(url="", title="Longest", content="x"),
     }
     chat(client, home, thread, "web paprikás csirke")
     hits = next(p for m in scripted.seen[1] for p in getattr(m, "parts", []) if isinstance(p, ToolReturnPart)).content
-    assert [h["url"] for h in hits] == [PAGE]
+    assert [h["url"] for h in hits] == [longest]

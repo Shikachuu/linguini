@@ -254,6 +254,6 @@ def test_an_answer_that_is_blank_after_cleaning_is_rejected(client, home, thread
 
 def test_spaces_inside_an_answer_are_kept(client, home, thread, scripted: Scripted) -> None:
     chat(client, home, thread, "ask 1")
-    custom = {"answers": [{"header": "Diet", "custom_answer": "100\u00a0g\ttofu"}]}
+    custom = {"answers": [{"header": "Diet", "custom_answer": "100\u00a0g\ttofu\u2028no salt"}]}
     assert answer(client, home, thread, ("call-ask", custom)).status_code == 200
-    assert [p.content for p in returns_seen(scripted)] == [{"Diet": ["100\u00a0g tofu"]}]
+    assert [p.content for p in returns_seen(scripted)] == [{"Diet": ["100\u00a0g tofu\nno salt"]}]

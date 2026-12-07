@@ -76,7 +76,7 @@ class KitchenAskUser(AskUser[AgentDeps]):
         """The chat instructions cover when to ask."""
 
     def get_toolset(self) -> AgentToolset[AgentDeps]:
-        """The deferring ``ask_user_question`` tool, described for the kitchen and capped at four questions.
+        """The deferring ``ask_user_question`` tool, described for the kitchen and capped by question count.
 
         Returns:
             The prepared toolset.
@@ -165,7 +165,8 @@ def printable(text: str) -> str:
     Returns:
         The text without them.
     """
-    return "".join(c for c in text.replace("\t", " ") if _shown(c))
+    spaced = text.replace("\t", " ").replace("\u2028", "\n").replace("\u2029", "\n")
+    return "".join(c for c in spaced if _shown(c))
 
 
 def _shown(char: str) -> bool:
@@ -185,8 +186,6 @@ def parse_answers(
     pending: Sequence[ToolCallPart], parts: Sequence[ToolOutputAvailablePart], redact: Callable[[str], str]
 ) -> Answers:
     """Match the client's answers to the pending questions and check each against what was asked.
-
-    Free-text answers go through ``redact`` before the model sees them.
 
     Returns:
         The tool results keyed by call id, and the redacted free text for the topic gate.
