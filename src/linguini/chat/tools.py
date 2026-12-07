@@ -428,12 +428,13 @@ async def forget_restriction(
 ) -> dict[str, Any]:
     """Remove allergies, intolerances or diets from the household profile.
 
-    Only call this after the user explicitly confirmed the removal in this conversation; to correct a fact, remove
-    it here and then write the corrected line with write_memory.
+    A user saying a restriction no longer holds is a request, not a confirmation. First reply with a question such as
+    "Should I remove the vegetarian diet from the profile?" and call this only after the user answers yes in a later
+    message. To correct a fact, remove it here and then write the corrected line with write_memory.
 
     Args:
         entries: The lines to remove, by kind, person and value as the profile shows them.
-        user_confirmed: True only if the user explicitly confirmed removing these entries.
+        user_confirmed: True only if the user answered yes to your question about removing these entries.
 
     Returns:
         Per-entry outcomes with ids for undo.
