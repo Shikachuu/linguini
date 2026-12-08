@@ -168,6 +168,6 @@ async def get_write_session(db: Annotated[Database, Depends(get_database)]) -> A
 
 
 ReadSession = Annotated[AsyncSession, Depends(get_read_session)]
-WriteSession = Annotated[AsyncSession, Depends(get_write_session)]
+WriteSession = Annotated[AsyncSession, Depends(get_write_session, scope="function")]
 
 __all__ = ["AsyncEngine", "Database", "ReadSession", "UTCDateTime", "WriteSession", "run_migrations", "utcnow"]
