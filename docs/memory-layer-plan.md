@@ -35,7 +35,7 @@ Rejected alternatives:
 
 ## Data model
 
-Migration `0003_household_memories.py`, models in `src/linguini/models.py`.
+Migration `0004_household_memories.py`, models in `src/linguini/models.py`.
 
 `household_memories`, one row per fact:
 
