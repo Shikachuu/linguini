@@ -109,6 +109,8 @@ class Scripted:
             yield self.retries[-1][:80]
             return
         if returns := tool_returns(last):
+            if prompt == "list boom":
+                raise RuntimeError("model exploded")
             undo_calls = sum(1 for m in messages for p in tool_returns(m) if p.tool_name == "undo")
             if prompt == "undo twice" and undo_calls == 1:
                 yield call("undo", {}, "call-undo-2")
@@ -219,7 +221,7 @@ class Scripted:
             yield call("fetch_page", {"url": prompt[6:]}, "call-fetch-direct")
         elif prompt == "tools":
             yield ",".join(sorted(t.name for t in info.function_tools))
-        elif prompt == "list":
+        elif prompt in {"list", "list boom"}:
             yield call("list_items", {}, "call-list-items")
         elif prompt.startswith("say "):
             text, _, add = prompt[4:].partition(" && add ")

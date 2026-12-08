@@ -9,7 +9,8 @@ import * as zod from 'zod';
 export const HouseholdOut = zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
-  "created_at": zod.iso.datetime({"offset":true})
+  "created_at": zod.iso.datetime({"offset":true}),
+  "track_cost": zod.boolean()
 }).describe('A household as returned to clients.')
 
 export type HouseholdOut = zod.input<typeof HouseholdOut>;

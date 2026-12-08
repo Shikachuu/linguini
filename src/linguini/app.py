@@ -22,7 +22,14 @@ from linguini import observability
 from linguini.auth.oidc import JwksCache
 from linguini.auth.router import router as auth_router
 from linguini.auth.sessions import CsrfMiddleware
-from linguini.chat.agent import build_agent, build_decision_model, build_model, build_summarizer, decisions_key
+from linguini.chat.agent import (
+    build_agent,
+    build_billed_models,
+    build_decision_model,
+    build_model,
+    build_summarizer,
+    decisions_key,
+)
 from linguini.chat.guard import GuardConfig, build_gate, canary_for
 from linguini.chat.router import ThreadLocks
 from linguini.chat.router import router as chat_router
@@ -125,6 +132,7 @@ def create_app(
     app.state.canary = canary_for(settings)
     app.state.agent = build_agent(chat_model, GuardConfig(app.state.canary, gate), capabilities)
     app.state.summarizer = build_summarizer(summary_model or _summary_model(settings, chat_model), capabilities)
+    app.state.billed_models = None if model or summary_model else build_billed_models(settings)
     app.state.thread_locks = ThreadLocks()
     app.state.web = web or (LiveWeb() if settings.web_search else None)
     app.add_middleware(GZipMiddleware, minimum_size=1024)

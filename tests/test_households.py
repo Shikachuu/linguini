@@ -65,3 +65,16 @@ def test_name_validation_and_removing_non_member(alice: TestClient) -> None:
     created = alice.post("/api/households", json={"name": "Home"}, headers=CSRF_HEADERS).json()
     ghost = "00000000-0000-0000-0000-000000000000"
     assert alice.delete(f"/api/households/{created['id']}/members/{ghost}", headers=CSRF_HEADERS).status_code == 404
+
+
+def test_cost_tracking_is_off_by_default_and_patched_alone(alice: TestClient) -> None:
+    created = alice.post("/api/households", json={"name": "Home"}, headers=CSRF_HEADERS).json()
+    assert created["track_cost"] is False
+    url = f"/api/households/{created['id']}"
+    on = alice.patch(url, json={"track_cost": True}, headers=CSRF_HEADERS).json()
+    assert (on["name"], on["track_cost"]) == ("Home", True)
+    renamed = alice.patch(url, json={"name": "Flat"}, headers=CSRF_HEADERS).json()
+    assert (renamed["name"], renamed["track_cost"]) == ("Flat", True)
+    assert alice.patch(url, json={}, headers=CSRF_HEADERS).json() == renamed
+    assert alice.patch(url, json={"name": None, "track_cost": None}, headers=CSRF_HEADERS).json() == renamed
+    assert alice.patch(url, json={"name": ""}, headers=CSRF_HEADERS).status_code == 422

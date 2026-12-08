@@ -11,10 +11,11 @@ import {
   useGetHousehold,
   useListMembers,
   useRemoveMember,
-  useRenameHousehold,
+  useUpdateHousehold,
 } from "@/api/gen/endpoints/households/households"
 import { PageHeader } from "@/components/app-shell"
 import { Confirm } from "@/components/confirm"
+import { CostCard } from "@/components/settings/cost-card"
 import { KifliCard } from "@/components/settings/kifli-card"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -33,6 +34,7 @@ const Settings = () => {
         <HouseholdCard hid={hid} />
         <MembersCard hid={hid} />
         <KifliCard hid={hid} />
+        <CostCard hid={hid} />
       </div>
     </div>
   )
@@ -44,7 +46,7 @@ const HouseholdCard = ({ hid }: { hid: string }) => {
   const household = useGetHousehold(hid)
   const [name, setName] = useState<string | null>(null)
 
-  const rename = useRenameHousehold({
+  const rename = useUpdateHousehold({
     mutation: {
       onSuccess: async () => {
         setName(null)

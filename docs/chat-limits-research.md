@@ -7,7 +7,7 @@ Code state: `main` at `a53147e`, pydantic-ai-slim 2.62.0, pydantic-ai-harness 0.
 ## Summary
 
 - Linguini is not unlimited. The chat endpoint caps the body (64 KB) and the prompt (4,000 characters). Each run is capped at 25 model requests, 40 tool calls and 180 seconds. Long threads fold into a rolling summary past an estimated 24,000 tokens.
-- Nothing caps tokens or money. No limit applies to output tokens per reply, input tokens per request, tokens per run, or spend per household, day or month. `Run.usage` exists in the schema, but no code writes it, so the app cannot report or enforce spend today.
+- Nothing caps tokens or money. No limit applies to output tokens per reply, input tokens per request, tokens per run, or spend per household, day or month. Since the cost tracking change, every run writes `Run.usage` (tokens and cost), so the data for budgets exists; nothing enforces a budget yet.
 - Nothing caps volume or rate. No limit applies to messages per minute, threads per household, items, recipes, households per user, or auth attempts. List endpoints return everything without pagination.
 - Tool results have no size cap. `list_items` returns the whole pantry, and Kifli MCP results enter the history verbatim. They stay in context until a summary folds them.
 - The summary layer works, but it has six gaps. It runs inline before the reply, it measures the wrong thing, it can fail to shrink a thread, it retries a failing summarizer on every message, its output has no cap, and it holds allergy facts that should live elsewhere. See [Compaction layer](#compaction-layer).
@@ -232,7 +232,7 @@ The existing `evals/datasets/summary.yaml` covers summary content. Add cases for
 
 ## Implementation order
 
-1. Write `Run.usage` on every run. Everything below needs the numbers.
+1. Write `Run.usage` on every run. Done: tokens and cost for the chat model, summarizer and gate, with an opt-in cost display per household.
 2. Set `max_tokens`, the token limits in `UsageLimits` (#5 to #8), and lower requests and tool calls (#3, #4).
 3. Cap tool results (#11) and give `list_items` a limit.
 4. Add the textarea cap and counter (#1), the client queue cap (#2) and the body cap for all endpoints (#41 to #43).

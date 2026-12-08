@@ -25,10 +25,10 @@ import {
   getGetHouseholdResponseMock,
   getListHouseholdsResponseMock,
   getListMembersResponseMock,
-  getRenameHouseholdResponseMock
+  getUpdateHouseholdResponseMock
 } from './households.faker';
 
-export { getListHouseholdsResponseMock, getCreateHouseholdResponseMock, getGetHouseholdResponseMock, getRenameHouseholdResponseMock, getListMembersResponseMock, getCreateInviteResponseMock, getAcceptInviteResponseMock } from './households.faker';
+export { getListHouseholdsResponseMock, getCreateHouseholdResponseMock, getGetHouseholdResponseMock, getUpdateHouseholdResponseMock, getListMembersResponseMock, getCreateInviteResponseMock, getAcceptInviteResponseMock } from './households.faker';
 
 
 export const getListHouseholdsMockHandler = (overrideResponse?: HouseholdOut[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<HouseholdOut[]> | HouseholdOut[]), options?: RequestHandlerOptions) => {
@@ -67,13 +67,13 @@ export const getGetHouseholdMockHandler = (overrideResponse?: HouseholdOut | ((i
   }, options)
 }
 
-export const getRenameHouseholdMockHandler = (overrideResponse?: HouseholdOut | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<HouseholdOut> | HouseholdOut), options?: RequestHandlerOptions) => {
+export const getUpdateHouseholdMockHandler = (overrideResponse?: HouseholdOut | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<HouseholdOut> | HouseholdOut), options?: RequestHandlerOptions) => {
   return http.patch('*/api/households/:householdId', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getRenameHouseholdResponseMock(),
+    : getUpdateHouseholdResponseMock(),
       { status: 200
       })
   }, options)
@@ -138,7 +138,7 @@ export const getHouseholdsMock = () => [
   getListHouseholdsMockHandler(),
   getCreateHouseholdMockHandler(),
   getGetHouseholdMockHandler(),
-  getRenameHouseholdMockHandler(),
+  getUpdateHouseholdMockHandler(),
   getDeleteHouseholdMockHandler(),
   getListMembersMockHandler(),
   getRemoveMemberMockHandler(),

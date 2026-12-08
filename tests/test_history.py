@@ -10,6 +10,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from linguini.chat import history
+from linguini.chat.usage import UsageRecord
 from linguini.db import Database, run_migrations
 from linguini.inventory.units import Unit
 from linguini.models import Dimension, Household, InventoryItem, Run, RunStatus, Thread, User
@@ -205,3 +206,15 @@ async def test_summarizer_gets_the_session_settings(db: Database) -> None:
     settings = ModelSettings(extra_headers={"x-opencode-session": f"{thread_id}:summary"})
     assert await history.summarize_if_needed(db, thread_id, Agent(FunctionModel(capture)), 1, settings)
     assert seen == [settings]
+
+
+async def test_summary_can_use_another_model_and_records_its_usage(db: Database) -> None:
+    thread_id, _ = await seed_thread(db, 8)
+    summarizer: Agent[None, str] = Agent(TestModel(custom_output_text="SUMMARY"))
+    usage = UsageRecord()
+    billed = TestModel(custom_output_text="BILLED SUMMARY")
+    assert await history.summarize_if_needed(db, thread_id, summarizer, budget=1, model=billed, usage=usage)
+    async with db.read_session() as session:
+        thread = await session.get(Thread, thread_id)
+        assert thread is not None and thread.summary == "BILLED SUMMARY"
+    assert usage.requests == 1 and usage.input_tokens > 0

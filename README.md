@@ -129,6 +129,12 @@ Every setting is an environment variable with the `LINGUINI_` prefix. Docker sec
 
 OpenRouter spreads requests across the hosts that serve a model, and the cheapest host does not always win. To try the cheapest host first, set the default provider sort to Price at https://openrouter.ai/settings/preferences. The cheapest host sometimes runs a compressed model that is worse at tool calls; exclude it at https://openrouter.ai/settings/privacy.
 
+### Chat costs
+
+Every run stores its token counts and cost in `runs.usage`, covering the chat model, the summarizer and the topic gate. A household shows the totals only after a member turns on "Show chat costs" in its settings; each chat header then shows what that chat has cost so far, with the token counts in its tooltip.
+
+Where the cost comes from depends on the server. With `OPENAI_BASE_URL` on openrouter.ai, a household with cost display on is served through pydantic-ai's `OpenRouterModel`, which reads the amount OpenRouter charged from each response. Households with the display off keep the plain OpenAI-compatible model, and their runs store a list-price estimate from genai-prices when it knows the model. On other servers the cost is always that estimate. The topic gate's decision model never reports a charge, so its requests are estimated or, when genai-prices does not know the model, counted without a price. The header marks a total with `est.` when no request in it was billed, and with `+` when some requests have no price; its tooltip gives the counts. Usage is counted per model response, so a run that fails after some responses still records them. A reply stopped mid-stream records nothing for the cut response, because the stream ended before the server sent its usage. Runs stored before this feature count as nothing.
+
 Login providers are optional. `GET /api/config` tells the web app which ones are enabled. Apple requires a paid Apple Developer membership per self-hoster; there is no shared client.
 
 ## Accounts and households

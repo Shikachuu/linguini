@@ -25,10 +25,11 @@ from sqlmodel import col, select
 
 from linguini.auth.sessions import CurrentAuth
 from linguini.chat import ask, history, web
-from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, ChatOutput, session_settings
+from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, BilledModels, ChatOutput, session_settings
 from linguini.chat.deps import AgentDeps
 from linguini.chat.guard import finalize_for_storage
 from linguini.chat.redact import redact_text
+from linguini.chat.usage import ThreadCost, UsageRecord, thread_cost
 from linguini.config import Settings
 from linguini.db import Database, ReadSession, WriteSession, get_database, utcnow
 from linguini.households import service as households
@@ -64,9 +65,10 @@ class ThreadOut(BaseModel):
 
 
 class ThreadDetail(ThreadOut):
-    """A thread with its messages in Vercel AI SDK UIMessage form."""
+    """A thread with its messages in Vercel AI SDK UIMessage form, and its cost when the household tracks it."""
 
     messages: list[dict[str, Any]]
+    cost: ThreadCost | None = None
 
 
 def _thread_out(thread: Thread) -> ThreadOut:
@@ -107,7 +109,13 @@ async def get_thread(household: MemberHousehold, thread_id: uuid.UUID, session: 
     runs = await history.stored_runs(session, thread.id, include_failed=True)
     ui = VercelAIAdapter.dump_messages(history.thread_messages(runs), sdk_version=AI_SDK_VERSION)
     messages = ask.show_pending_as_questions([m.model_dump(mode="json", by_alias=True) for m in ui])
-    return ThreadDetail(**_thread_out(thread).model_dump(), messages=messages)
+    cost = await _thread_cost(session, thread.id) if household.track_cost else None
+    return ThreadDetail(**_thread_out(thread).model_dump(), messages=messages, cost=cost)
+
+
+async def _thread_cost(session: AsyncSession, thread_id: uuid.UUID) -> ThreadCost:
+    rows = await session.execute(select(Run.usage).where(Run.thread_id == thread_id))
+    return thread_cost(rows.scalars())
 
 
 @router.patch("/threads/{thread_id}")
@@ -222,12 +230,16 @@ async def chat(
     try:
         async with db.read_session() as session:
             thread = await _get_thread(session, household.id, thread_id)
+        billed: BilledModels | None = request.app.state.billed_models if household.track_cost else None
+        usage = UsageRecord()
         await history.summarize_if_needed(
             db,
             thread_id,
             request.app.state.summarizer,
             settings.history_token_budget,
             session_settings(settings, f"{thread_id}:summary"),
+            model=billed.summary if billed else None,
+            usage=usage,
         )
         async with db.read_session() as session:
             model_history = await history.model_history(session, thread)
@@ -277,6 +289,7 @@ async def chat(
             resume=prompt is None,
             answer_text=answer_text,
             extra_notes=_notes(live, request.app.state.web is not None),
+            usage=usage,
         )
         adapter = VercelAIAdapter(agent, run_input, accept=request.headers.get("accept"), sdk_version=AI_SDK_VERSION)
         bookkeeper = _RunBookkeeper(
@@ -290,6 +303,7 @@ async def chat(
             request.app.state.canary,
         )
         stream = adapter.run_stream(
+            model=billed.chat if billed else None,
             message_history=model_history,
             deferred_tool_results=deferred,
             deps=deps,
@@ -377,6 +391,7 @@ class _RunBookkeeper:
         run.status = self.status
         stored = finalize_for_storage([*opening, *self.new_messages], self.deps, self.canary)
         run.messages = history.dump_messages(stored)
+        run.usage = self.deps.usage.model_dump(mode="json")
         run.finished_at = finished
         thread = await session.get(Thread, self.thread_id)
         if thread is not None:

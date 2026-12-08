@@ -289,9 +289,9 @@
         "tags": [
           "households"
         ],
-        "summary": "Rename Household",
-        "description": "Rename a household.",
-        "operationId": "rename_household",
+        "summary": "Update Household",
+        "description": "Rename a household or show or hide what its chats cost.",
+        "operationId": "update_household",
         "parameters": [
           {
             "name": "household_id",
@@ -309,7 +309,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/HouseholdIn"
+                "$ref": "#/components/schemas/HouseholdPatch"
               }
             }
           }
@@ -2151,16 +2151,52 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "track_cost": {
+            "type": "boolean",
+            "title": "Track Cost"
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "created_at"
+          "created_at",
+          "track_cost"
         ],
         "title": "HouseholdOut",
         "description": "A household as returned to clients."
+      },
+      "HouseholdPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "track_cost": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Cost"
+          }
+        },
+        "type": "object",
+        "title": "HouseholdPatch",
+        "description": "Rename a household or turn cost tracking on or off; omitted fields stay as they are."
       },
       "HouseholdRef": {
         "properties": {
@@ -2844,6 +2880,50 @@
         "title": "SessionOut",
         "description": "A bearer session for native clients."
       },
+      "ThreadCost": {
+        "properties": {
+          "usd": {
+            "type": "number",
+            "title": "Usd"
+          },
+          "billed_requests": {
+            "type": "integer",
+            "title": "Billed Requests"
+          },
+          "estimated_requests": {
+            "type": "integer",
+            "title": "Estimated Requests"
+          },
+          "unpriced_requests": {
+            "type": "integer",
+            "title": "Unpriced Requests"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "cache_read_tokens": {
+            "type": "integer",
+            "title": "Cache Read Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "usd",
+          "billed_requests",
+          "estimated_requests",
+          "unpriced_requests",
+          "input_tokens",
+          "cache_read_tokens",
+          "output_tokens"
+        ],
+        "title": "ThreadCost",
+        "description": "What a thread has cost so far, with how many of its model requests were billed, estimated or unpriced."
+      },
       "ThreadDetail": {
         "properties": {
           "id": {
@@ -2877,6 +2957,16 @@
             },
             "type": "array",
             "title": "Messages"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThreadCost"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2889,7 +2979,7 @@
           "messages"
         ],
         "title": "ThreadDetail",
-        "description": "A thread with its messages in Vercel AI SDK UIMessage form."
+        "description": "A thread with its messages in Vercel AI SDK UIMessage form, and its cost when the household tracks it."
       },
       "ThreadIn": {
         "properties": {

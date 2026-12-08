@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { getGetThreadQueryKey, getThread } from "@/api/gen/endpoints/chat/chat"
 import { useUndoLastTurn } from "@/api/gen/endpoints/inventory/inventory"
 import { ChatView } from "@/components/chat/chat-view"
+import { ThreadCostLabel } from "@/components/chat/thread-cost"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { threadMessages } from "@/lib/chat"
@@ -18,7 +19,7 @@ const useThread = (hid: string, tid: string) =>
     queryFn: async ({ signal }) => {
       const detail = await getThread(hid, tid, { signal })
 
-      return { title: detail.title, messages: await threadMessages(detail.messages) }
+      return { title: detail.title, cost: detail.cost, messages: await threadMessages(detail.messages) }
     },
     staleTime: Infinity,
     refetchOnMount: "always",
@@ -49,6 +50,7 @@ const Thread = () => {
           </Link>
         </Button>
         <h2 className="min-w-0 flex-1 truncate px-2 font-medium">{thread.data?.title}</h2>
+        {thread.data?.cost && <ThreadCostLabel cost={thread.data.cost} />}
         <Button
           variant="ghost"
           size="sm"

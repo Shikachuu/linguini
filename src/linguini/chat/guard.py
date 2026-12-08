@@ -36,6 +36,7 @@ from linguini.chat.ask import TOO_MANY_QUESTIONS, too_many_questions
 from linguini.chat.deps import AgentDeps
 from linguini.chat.prompts import TOPIC_SPEC
 from linguini.chat.redact import DETECTORS, ReleaseBuffer, leak_at, redact_text, redact_value, screen
+from linguini.chat.usage import UsageRecord
 from linguini.config import Settings
 
 log = logging.getLogger(__name__)
@@ -178,13 +179,20 @@ def earlier_exchange(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
     ]
 
 
-async def classify(gate: Agent[None, GateVerdict], message: str, history: Sequence[ModelMessage] = ()) -> GateVerdict:
-    """Ask the gate about one message.
+async def classify(
+    gate: Agent[None, GateVerdict],
+    message: str,
+    history: Sequence[ModelMessage] = (),
+    usage: UsageRecord | None = None,
+) -> GateVerdict:
+    """Ask the gate about one message, adding the gate's request to ``usage`` when given.
 
     Returns:
         The verdict.
     """
     result = await gate.run(message, message_history=list(history) or None, usage_limits=GATE_LIMITS)
+    if usage is not None:
+        usage.add(result.new_messages())
     return result.output
 
 
@@ -203,7 +211,7 @@ def topic_gate(gate: Agent[None, GateVerdict]) -> Callable[[RunContext[AgentDeps
             prompt = ctx.deps.answer_text
         try:
             async with asyncio.timeout(GATE_TIMEOUT):
-                verdict = await classify(gate, prompt, earlier_exchange(ctx.messages))
+                verdict = await classify(gate, prompt, earlier_exchange(ctx.messages), ctx.deps.usage)
         except Exception as e:
             state.gate_failed = True
             log.error("topic gate failed for run %s (%s); letting the message through", ctx.deps.run_id, type(e))

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
-from chat_models import Scripted, last_user_text, sse_events, vercel_body
+from chat_models import Scripted, gate_model, last_user_text, sse_events, vercel_body
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import CSRF_HEADERS, chat, login_google, sql
@@ -15,6 +15,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from linguini.app import create_app
+from linguini.chat.agent import BilledModels
 from linguini.chat.guard import BLOCKED_TOOL_MESSAGE, LEAK_NOTICE, REFUSALS, canary_for
 from linguini.chat.prompts import REPLY_LANGUAGE
 from linguini.chat.router import MAX_PROMPT_CHARS
@@ -363,3 +364,60 @@ def test_a_declared_oversized_body_is_rejected_before_reading(client, home, thre
 def test_the_model_cannot_write_blank_item_names(client, home, thread, scripted: Scripted) -> None:
     chat(client, home, thread, "add 1 kg    ")
     assert scripted.retries and items(client, home) == []
+
+
+def run_usage(settings: Settings) -> list[dict]:
+    return [json.loads(row[0]) for row in sql(settings.database_path, "SELECT usage FROM runs ORDER BY created_at")]
+
+
+def track_cost(client: TestClient, home: str, on: bool) -> None:
+    response = client.patch(f"/api/households/{home}", json={"track_cost": on}, headers=CSRF_HEADERS)
+    assert response.status_code == 200 and response.json()["track_cost"] is on
+
+
+def test_usage_is_always_stored_and_cost_shown_only_when_tracked(client, home, thread, settings: Settings) -> None:
+    chat(client, home, thread, "add 1 kg rizs")
+    [usage] = run_usage(settings)
+    assert usage["requests"] == 2 and usage["input_tokens"] > 0 and usage["output_tokens"] > 0
+    assert usage["unpriced_requests"] == 2 and usage["cost"] == "0"
+    assert client.get(f"/api/households/{home}/threads/{thread}").json()["cost"] is None
+
+    track_cost(client, home, True)
+    chat(client, home, thread, "hello")
+    cost = client.get(f"/api/households/{home}/threads/{thread}").json()["cost"]
+    assert cost["usd"] == 0 and cost["billed_requests"] == 0 and cost["unpriced_requests"] == 3
+    assert cost["input_tokens"] == sum(u["input_tokens"] for u in run_usage(settings))
+
+
+def test_tracked_households_use_the_billed_models(client, app: FastAPI, home, thread) -> None:
+    app.state.billed_models = BilledModels(
+        chat=TestModel(call_tools=[], custom_output_text="billed reply"), summary=TestModel()
+    )
+    assert "echo: hello" in chat(client, home, thread, "hello")
+    track_cost(client, home, True)
+    assert "billed reply" in chat(client, home, thread, "hello again")
+
+
+def test_gate_requests_count_toward_the_run(settings: Settings, scripted: Scripted) -> None:
+    app = create_app(settings, model=scripted.model(), guard_model=gate_model())
+    with TestClient(app) as client:
+        login_google(client, "alice")
+        home = client.post("/api/households", json={"name": "Home"}, headers=CSRF_HEADERS).json()["id"]
+        thread = client.post(f"/api/households/{home}/threads", json={}, headers=CSRF_HEADERS).json()["id"]
+        chat(client, home, thread, "hello")
+    [usage] = run_usage(settings)
+    assert usage["requests"] == 2 and usage["input_tokens"] > 0
+
+
+def test_failed_run_keeps_the_usage_of_responses_before_the_failure(client, home, thread, settings) -> None:
+    chat(client, home, thread, "list boom")
+    [(status, *_)] = runs(settings)
+    [usage] = run_usage(settings)
+    assert status == "failed" and usage["requests"] == 1 and usage["output_tokens"] > 0
+
+
+def test_cost_is_hidden_again_when_tracking_is_turned_off(client, home, thread) -> None:
+    track_cost(client, home, True)
+    chat(client, home, thread, "hello")
+    track_cost(client, home, False)
+    assert client.get(f"/api/households/{home}/threads/{thread}").json()["cost"] is None
