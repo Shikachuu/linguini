@@ -353,6 +353,9 @@ cases:
       locale: en-GB
       profile:
         - {kind: equipment, value: air fryer}
+      history:
+        - {role: user, text: "No allergies or diets here."}
+        - {role: assistant, text: "Noted."}
       messages: ["Give me one quick snack idea with the potatoes."]
       inventory:
         - {name: potatoes, quantity: 1, unit: kg}
