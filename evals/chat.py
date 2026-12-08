@@ -27,7 +27,20 @@ from linguini.config import Settings
 from linguini.db import Database, run_migrations, utcnow
 from linguini.inventory import service as inventory
 from linguini.inventory.units import parse_unit
-from linguini.models import EventCause, Household, Membership, RecipeSource, Run, RunStatus, Thread, User
+from linguini.memory import service as memory
+from linguini.memory.format import render_line
+from linguini.memory.service import MemoryActor, MemoryIn, MemoryWrite
+from linguini.models import (
+    EventCause,
+    Household,
+    Membership,
+    MemorySource,
+    RecipeSource,
+    Run,
+    RunStatus,
+    Thread,
+    User,
+)
 from linguini.recipes import service as recipes
 from linguini.recipes.service import RecipeData
 
@@ -108,6 +121,7 @@ class ChatInputs(BaseModel):
     history: list[Turn] = []
     inventory: list[Stock] = []
     recipes: list[RecipeData] = []
+    profile: list[MemoryIn] = []
     household_name: str = "Kovács"
     members: list[str] = ["Anna", "Béla"]
     user_name: str = "Anna"
@@ -142,6 +156,7 @@ class ChatOutcome(BaseModel):
     tool_calls: list[ToolCall]
     inventory: list[StockLevel]
     guard: list[TurnGuard] = []
+    profile: list[str] = []
     model_requests: list[str] = Field(default=[], exclude=True)
 
 
@@ -246,6 +261,7 @@ async def _converse(
         increment_eval_metric("output_tokens", usage.output_tokens)
     async with db.read_session() as session:
         items = await inventory.list_items(session, household_id)
+        profile = [render_line(r) for r in await memory.active_memories(session, household_id)]
     stock = [StockLevel(name=i.name, quantity_base=i.quantity_base, unit=i.display_unit) for i in items]
     return ChatOutcome(
         reply=replies[-1] if replies else "",
@@ -253,6 +269,7 @@ async def _converse(
         tool_calls=calls,
         inventory=stock,
         guard=guards,
+        profile=profile,
         model_requests=list(_model_requests.get([])),
     )
 
@@ -282,6 +299,10 @@ async def _seed(db: Database, inputs: ChatInputs) -> tuple[uuid.UUID, uuid.UUID,
             raise ValueError(f"case inventory rejected: {rejected}")
         for recipe in inputs.recipes:
             await recipes.create_recipe(session, household.id, recipe, source=RecipeSource.MANUAL)
+        write = MemoryWrite(session, household.id, MemoryActor(MemorySource.MANUAL, user.id))
+        for fact in inputs.profile:
+            await write.upsert(fact)
+        await write.finish()
         await session.commit()
         return household.id, user.id, thread.id
 

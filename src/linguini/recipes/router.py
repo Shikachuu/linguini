@@ -13,11 +13,19 @@ from linguini.auth.sessions import CurrentAuth
 from linguini.db import ReadSession, WriteSession
 from linguini.households.router import MemberHousehold
 from linguini.inventory import service as inventory
-from linguini.models import EventCause, Recipe, RecipeSource
+from linguini.memory import service as memory
+from linguini.models import EventCause, HouseholdMemory, Recipe, RecipeSource
 from linguini.recipes import service
 from linguini.recipes.service import MAX_SERVINGS, Ingredient, RecipeData
 
 router = APIRouter(prefix="/api/households/{household_id}", tags=["recipes"])
+
+
+class AllergenConflict(BaseModel):
+    """A recipe allergen that people in the household must avoid."""
+
+    allergen: str
+    people: list[str]
 
 
 class RecipeOut(BaseModel):
@@ -32,17 +40,22 @@ class RecipeOut(BaseModel):
     source: RecipeSource
     source_url: str | None
     source_title: str | None
+    conflicts: list[AllergenConflict]
     created_at: datetime
     updated_at: datetime
 
     @classmethod
-    def from_row(cls, recipe: Recipe) -> RecipeOut:
-        """Convert a row.
+    def from_row(cls, recipe: Recipe, profile: list[HouseholdMemory]) -> RecipeOut:
+        """Convert a row, flagging allergens that the household profile's allergies and intolerances name.
 
         Returns:
             The API shape.
         """
-        return cls.model_validate(recipe, from_attributes=True)
+        conflicts = [
+            AllergenConflict(allergen=c.allergen, people=c.people)
+            for c in memory.allergen_conflicts(profile, recipe.allergens)
+        ]
+        return cls.model_validate({**recipe.model_dump(), "conflicts": conflicts})
 
 
 class CookIn(BaseModel):
@@ -72,19 +85,22 @@ async def list_recipes(
     household: MemberHousehold, session: ReadSession, q: Annotated[str | None, Query(max_length=80)] = None
 ) -> list[RecipeOut]:
     """List or search recipes by title or ingredient."""
-    return [RecipeOut.from_row(r) for r in await service.list_recipes(session, household.id, q)]
+    profile = await memory.active_memories(session, household.id)
+    return [RecipeOut.from_row(r, profile) for r in await service.list_recipes(session, household.id, q)]
 
 
 @router.post("/recipes", status_code=status.HTTP_201_CREATED)
 async def create_recipe(household: MemberHousehold, body: RecipeData, session: WriteSession) -> RecipeOut:
     """Save a recipe."""
-    return RecipeOut.from_row(await service.create_recipe(session, household.id, body, source=RecipeSource.MANUAL))
+    row = await service.create_recipe(session, household.id, body, source=RecipeSource.MANUAL)
+    return RecipeOut.from_row(row, await memory.active_memories(session, household.id))
 
 
 @router.get("/recipes/{recipe_id}")
 async def get_recipe(household: MemberHousehold, recipe_id: uuid.UUID, session: ReadSession) -> RecipeOut:
     """Return one recipe."""
-    return RecipeOut.from_row(await service.get_recipe(session, household.id, recipe_id))
+    row = await service.get_recipe(session, household.id, recipe_id)
+    return RecipeOut.from_row(row, await memory.active_memories(session, household.id))
 
 
 @router.put("/recipes/{recipe_id}")
@@ -92,7 +108,8 @@ async def replace_recipe(
     household: MemberHousehold, recipe_id: uuid.UUID, body: RecipeData, session: WriteSession
 ) -> RecipeOut:
     """Replace a recipe's content."""
-    return RecipeOut.from_row(await service.replace_recipe(session, household.id, recipe_id, body))
+    row = await service.replace_recipe(session, household.id, recipe_id, body)
+    return RecipeOut.from_row(row, await memory.active_memories(session, household.id))
 
 
 @router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -118,4 +135,5 @@ async def cook_recipe(
         CookLine(name=r.name, ok=r.ok, message=r.message, event_id=r.event.id if r.event else None)
         for r in batch.results
     ]
-    return CookResult(recipe=RecipeOut.from_row(recipe), results=results)
+    profile = await memory.active_memories(session, household.id)
+    return CookResult(recipe=RecipeOut.from_row(recipe, profile), results=results)

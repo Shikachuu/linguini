@@ -55,6 +55,9 @@ const Recipes = () => {
               <span className="min-w-0 flex-1 truncate">{recipe.title}</span>
               <span className="text-xs text-muted-foreground">{recipe.servings} servings</span>
               {recipe.source === "chat" && <Badge variant="secondary">from chat</Badge>}
+              {recipe.conflicts.length > 0 && (
+                <Badge variant="destructive">{recipe.conflicts.map((c) => c.allergen).join(", ")} in the profile</Badge>
+              )}
             </Link>
           </li>
         ))}

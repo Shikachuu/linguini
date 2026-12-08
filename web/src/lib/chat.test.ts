@@ -111,10 +111,18 @@ describe("chatErrorMessage", () => {
 describe("changeLines", () => {
   it("reads batch results and single results", () => {
     const line = { ok: true, message: "rizs: 0 kg -> 1 kg", event_id: "e1" }
-    expect(changeLines.safeParse({ results: [line], skipped_duplicate_order: false }).data).toEqual([line])
-    expect(changeLines.safeParse(line).data).toEqual([line])
+    const parsed = { ...line, memory_id: null, action: null }
+    expect(changeLines.safeParse({ results: [line], skipped_duplicate_order: false }).data).toEqual([parsed])
+    expect(changeLines.safeParse(line).data).toEqual([parsed])
     expect(changeLines.safeParse("Removed rizs.").data).toBeUndefined()
     expect(changeLines.safeParse({ undone: 2, events: [] }).data).toBeUndefined()
+  })
+
+  it("reads memory change lines from a write_memory result", () => {
+    const memory = { ok: true, message: "Saved: Lili - peanuts (allergy)", memory_id: "m1", action: "add" }
+    const result = { file: "MEMORY.md", version: "3", replayed: false, status: "appended", results: [memory] }
+    expect(changeLines.safeParse(result).data).toEqual([{ ...memory, event_id: null }])
+    expect(changeLines.safeParse({ file: "MEMORY.md", version: "3", results: [] }).data).toBeUndefined()
   })
 })
 
