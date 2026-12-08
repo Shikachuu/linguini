@@ -23,6 +23,7 @@ from pydantic_core import to_json, to_jsonable_python
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
+from linguini.chat.ask import pending_asks
 from linguini.chat.prompts import SUMMARY_INPUT, SummaryInput
 from linguini.chat.redact import redact_text
 from linguini.db import Database
@@ -90,7 +91,8 @@ def thread_messages(runs: Sequence[Run]) -> list[ModelMessage]:
     messages: list[ModelMessage] = []
     for run in runs:
         messages.extend(load_messages(run.messages))
-    return repair_messages(messages)
+    awaiting_answer = bool(pending_asks(messages))
+    return repair_messages(messages, repair_last_response=not awaiting_answer)
 
 
 async def model_history(session: AsyncSession, thread: Thread) -> list[ModelMessage]:

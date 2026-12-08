@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from chat_models import Scripted
+from chat_models import FakeWeb, Scripted
 from flows import create_household, sign_in
 from idp import FakeIdp, start_idp
 from playwright.sync_api import BrowserContext, Page, Route, ViewportSize
@@ -60,6 +60,7 @@ def server_url(settings: Settings, scripted: Scripted, providers: object, idp: F
         settings.model_copy(update={"public_url": HttpUrl(url), "static_dir": DIST}),
         model=scripted.model(),
         summary_model=TestModel(custom_output_text="SUMMARY"),
+        web=FakeWeb(),
     )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)

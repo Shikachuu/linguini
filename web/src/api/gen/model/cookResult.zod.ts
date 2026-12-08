@@ -25,6 +25,8 @@ export const CookResult = zod.object({
   "steps": zod.array(zod.string()),
   "allergens": zod.array(zod.string()),
   "source": zod.enum(['chat', 'manual']).describe('Where a recipe came from.'),
+  "source_url": zod.union([zod.string(),zod.null()]),
+  "source_title": zod.union([zod.string(),zod.null()]),
   "created_at": zod.iso.datetime({"offset":true}),
   "updated_at": zod.iso.datetime({"offset":true})
 }).describe('A stored recipe.'),

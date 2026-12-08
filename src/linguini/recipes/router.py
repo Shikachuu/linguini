@@ -30,6 +30,8 @@ class RecipeOut(BaseModel):
     steps: list[str]
     allergens: list[str]
     source: RecipeSource
+    source_url: str | None
+    source_title: str | None
     created_at: datetime
     updated_at: datetime
 

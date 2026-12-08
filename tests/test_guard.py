@@ -38,8 +38,8 @@ from linguini.chat.guard import (
     build_gate,
     earlier_exchange,
     finalize_for_storage,
-    leak_free_args,
     redact_tool_result,
+    screen_tool_args,
 )
 from linguini.chat.redact import LEAK_PHRASES, ReleaseBuffer, leak_at, redact_text, redact_value, screen
 from linguini.config import Settings
@@ -156,7 +156,7 @@ def test_tool_results_are_redacted_but_ids_kept() -> None:
 
 
 def test_tool_arguments_carrying_the_canary_are_blocked() -> None:
-    check = leak_free_args(CANARY)
+    check = screen_tool_args(CANARY)
     assert check(ToolCallInfo(name="set_item", args={"notes": "fine"}, tool_call_id="c")).action == "allow"
     leaking = ToolCallInfo(name="set_item", args={"notes": f"x {CANARY}"}, tool_call_id="c")
     assert check(leaking).action == "block"

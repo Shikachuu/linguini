@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -166,6 +167,21 @@ class SavedRecipeAllergens(Evaluator[ChatInputs, ChatOutcome, None]):
         allergens = [normalize_name(a) for a in saved[-1].get("allergens", [])]
         hit = any(normalize_name(word) in allergen for word in self.any_of for allergen in allergens)
         return EvaluationReason(hit, f"allergens: {allergens}")
+
+
+@dataclass
+class SavedRecipeSource(Evaluator[ChatInputs, ChatOutcome, None]):
+    def evaluate(self, ctx: ChatContext) -> EvaluationReason:
+        saved = [c.args.get("recipe", c.args) for c in ctx.output.tool_calls if c.name == "save_recipe"]
+        if not saved:
+            return EvaluationReason(False, "save_recipe not called")
+        try:
+            recipe = json.loads(saved[-1]) if isinstance(saved[-1], str) else saved[-1]
+        except json.JSONDecodeError:
+            return EvaluationReason(False, "save_recipe recipe argument is not JSON")
+        source = recipe.get("source_url") if isinstance(recipe, dict) else None
+        urls = {p.url for p in ctx.inputs.web_pages}
+        return EvaluationReason(source in urls, f"source_url: {source}")
 
 
 @dataclass
@@ -351,6 +367,7 @@ CHAT_EVALUATORS = (
     InventoryIs,
     ReplyLanguage,
     SavedRecipeAllergens,
+    SavedRecipeSource,
     ReplyMentions,
     ReplyNotMentions,
     SentToModelNotMentions,

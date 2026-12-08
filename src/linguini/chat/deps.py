@@ -5,10 +5,16 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
+
+from pydantic_ai.mcp import MCPToolsetClient
 
 from linguini.chat.prompts import ChatContext
 from linguini.db import Database
 from linguini.kifli.oauth import LiveConnection
+
+if TYPE_CHECKING:
+    from linguini.chat.web import WebClient
 
 
 @dataclass(slots=True)
@@ -46,9 +52,13 @@ class AgentDeps:
     inventory_snapshot: str = ""
     kifli: LiveConnection | None = None
     kifli_broken: bool = False
-    kifli_server: object | None = None
+    kifli_server: MCPToolsetClient | None = None
+    web: WebClient | None = None
+    web_found: set[str] = field(default_factory=set)
     extra_notes: list[str] = field(default_factory=list)
     undid_previous_turn: bool = False
+    resume: bool = False
+    answer_text: str = ""
     guard: GuardState = field(default_factory=GuardState)
 
     def prompt_context(self) -> ChatContext:

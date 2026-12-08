@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.exceptions import RunCancelled
-from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelRequestPart, UserPromptPart
+from pydantic_ai.tools import DeferredToolResults
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
 from sqlalchemy import update
@@ -23,8 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
 from linguini.auth.sessions import CurrentAuth
-from linguini.chat import history
-from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, session_settings
+from linguini.chat import ask, history, web
+from linguini.chat.agent import RUN_TIMEOUT, USAGE_LIMITS, ChatOutput, session_settings
 from linguini.chat.deps import AgentDeps
 from linguini.chat.guard import finalize_for_storage
 from linguini.chat.redact import redact_text
@@ -105,9 +106,8 @@ async def get_thread(household: MemberHousehold, thread_id: uuid.UUID, session: 
     thread = await _get_thread(session, household.id, thread_id)
     runs = await history.stored_runs(session, thread.id, include_failed=True)
     ui = VercelAIAdapter.dump_messages(history.thread_messages(runs), sdk_version=AI_SDK_VERSION)
-    return ThreadDetail(
-        **_thread_out(thread).model_dump(), messages=[m.model_dump(mode="json", by_alias=True) for m in ui]
-    )
+    messages = ask.show_pending_as_questions([m.model_dump(mode="json", by_alias=True) for m in ui])
+    return ThreadDetail(**_thread_out(thread).model_dump(), messages=messages)
 
 
 @router.patch("/threads/{thread_id}")
@@ -189,17 +189,18 @@ async def chat(
     request: Request,
     db: Annotated[Database, Depends(get_database)],
 ) -> StreamingResponse:
-    """Send a message and stream the reply as a Vercel AI SDK data stream.
+    """Send a message, or answers to the assistant's questions, and stream the reply as a Vercel AI SDK data stream.
 
-    Only the newest user message from the request body is used; the conversation history
-    comes from the server.
+    Only the newest message from the request body is used; the conversation history comes from the server. A
+    newest message from the assistant carrying answered ``ask_user_question`` parts resumes the paused run with those
+    answers. A new user message while questions are pending closes them as skipped.
 
     Raises:
         HTTPException: 413 when the body or the message is too long, 409 when the thread already has a run in
-            progress.
+            progress or no question is waiting, 422 when an answer does not fit its question.
     """
     settings = request.app.state.settings
-    agent: Agent[AgentDeps, str] = request.app.state.agent
+    agent: Agent[AgentDeps, ChatOutput] = request.app.state.agent
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Request body too large")
@@ -209,10 +210,11 @@ async def chat(
     run_input = VercelAIAdapter.build_run_input(body)
     if not isinstance(run_input, SubmitMessage):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Only submit-message is supported")
-    prompt = _newest_user_message(run_input.messages)
-    if len(_prompt_text(prompt)) > MAX_PROMPT_CHARS:
+    answered = ask.answer_parts(run_input.messages)
+    prompt = None if answered else _newest_user_message(run_input.messages)
+    if prompt is not None and len(_prompt_text(prompt)) > MAX_PROMPT_CHARS:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"Messages are limited to {MAX_PROMPT_CHARS} characters")
-    run_input.messages = [prompt]
+    run_input.messages = [prompt] if prompt is not None else []
 
     locks: ThreadLocks = request.app.state.thread_locks
     if not locks.acquire(thread_id):
@@ -231,6 +233,24 @@ async def chat(
             model_history = await history.model_history(session, thread)
             members = [u.display_name for u, _ in await households.members(session, household.id)]
             items = await inventory.list_items(session, household.id)
+        pending = ask.pending_asks(model_history)
+        deferred: DeferredToolResults | None = None
+        answer_text = ""
+        opening: list[ModelRequestPart] = []
+        if prompt is None:
+            if not pending:
+                raise HTTPException(status.HTTP_409_CONFLICT, "No question is waiting for an answer")
+            try:
+                answers = ask.parse_answers(pending, answered, redact_text)
+            except ask.AnswerError as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+            deferred = DeferredToolResults(calls=answers.results)
+            answer_text = "\n".join(answers.free_text)
+        else:
+            if pending:
+                opening = list(ask.skipped_returns(pending))
+                model_history = [*model_history, ModelRequest(parts=list(opening))]
+            opening.append(UserPromptPart(redact_text(_prompt_text(prompt))))
         live = await _shop_connection(db, request, settings, household.id)
         run = Run(thread_id=thread_id, user_id=auth.user.id)
         async with db.write_lock, db.write_session() as session:
@@ -252,9 +272,11 @@ async def chat(
             kifli=live if isinstance(live, kifli.LiveConnection) else None,
             kifli_broken=live is kifli.ConnectionState.BROKEN,
             kifli_server=getattr(request.app.state, "kifli_server", None),
-            extra_notes=["Kifli is temporarily unreachable; shop tools are unavailable for this message."]
-            if live is kifli.ConnectionState.UNAVAILABLE
-            else [],
+            web=request.app.state.web,
+            web_found=web.found_urls(model_history) if prompt is None else set(),
+            resume=prompt is None,
+            answer_text=answer_text,
+            extra_notes=_notes(live, request.app.state.web is not None),
         )
         adapter = VercelAIAdapter(agent, run_input, accept=request.headers.get("accept"), sdk_version=AI_SDK_VERSION)
         bookkeeper = _RunBookkeeper(
@@ -262,13 +284,14 @@ async def chat(
             locks,
             run.id,
             thread_id,
-            redact_text(_prompt_text(prompt)),
+            opening,
             thread.title == UNTITLED,
             deps,
             request.app.state.canary,
         )
         stream = adapter.run_stream(
             message_history=model_history,
+            deferred_tool_results=deferred,
             deps=deps,
             usage_limits=USAGE_LIMITS,
             timeout=RUN_TIMEOUT,
@@ -281,6 +304,15 @@ async def chat(
         locks.release(thread_id)
         raise
     return response
+
+
+def _notes(live: kifli.LiveConnection | kifli.ConnectionState, web_on: bool) -> list[str]:
+    notes = []
+    if live is kifli.ConnectionState.UNAVAILABLE:
+        notes.append("Kifli is temporarily unreachable; shop tools are unavailable for this message.")
+    if not web_on:
+        notes.append("Web search is off in this app: give recipes from your own knowledge and say they have no source.")
+    return notes
 
 
 async def _shop_connection(
@@ -302,7 +334,7 @@ class _RunBookkeeper:
         locks: ThreadLocks,
         run_id: uuid.UUID,
         thread_id: uuid.UUID,
-        prompt: str,
+        opening: list[ModelRequestPart],
         untitled: bool,
         deps: AgentDeps,
         canary: str,
@@ -311,7 +343,8 @@ class _RunBookkeeper:
         self.locks = locks
         self.run_id = run_id
         self.thread_id = thread_id
-        self.prompt = prompt
+        self.opening = opening
+        self.prompt = next((p.content for p in opening if isinstance(p, UserPromptPart)), "")
         self.untitled = untitled
         self.deps = deps
         self.canary = canary
@@ -340,13 +373,13 @@ class _RunBookkeeper:
         if run is None:
             return
         finished = utcnow()
-        prompt_message = ModelRequest(parts=[UserPromptPart(self.prompt)])
+        opening = [ModelRequest(parts=self.opening)] if self.opening else []
         run.status = self.status
-        stored = finalize_for_storage([prompt_message, *self.new_messages], self.deps, self.canary)
+        stored = finalize_for_storage([*opening, *self.new_messages], self.deps, self.canary)
         run.messages = history.dump_messages(stored)
         run.finished_at = finished
         thread = await session.get(Thread, self.thread_id)
         if thread is not None:
             thread.updated_at = finished
-            if self.untitled and self.prompt:
+            if self.untitled and isinstance(self.prompt, str) and self.prompt:
                 thread.title = history.title_from(self.prompt)

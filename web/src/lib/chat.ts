@@ -1,7 +1,8 @@
-import { isToolUIPart, validateUIMessages, type UIMessage } from "ai"
+import { isToolUIPart, validateUIMessages, type SourceUrlUIPart, type UIMessage } from "ai"
 import { z } from "zod"
 import { detailOf } from "@/api/fetcher"
 import type { ThreadDetail } from "@/api/gen/model"
+import { isAskPart } from "@/lib/ask"
 
 const changeLine = z.object({
   ok: z.boolean(),
@@ -33,15 +34,35 @@ const TOOL_TITLES = new Map([
   ["get_recipe", "Read a recipe"],
   ["save_recipe", "Saved a recipe"],
   ["cook_recipe", "Cooked a recipe"],
+  ["recipe_search", "Searched the web"],
+  ["fetch_page", "Read a web page"],
 ])
 
 export const toolTitle = (name: string): string => {
   return TOOL_TITLES.get(name) ?? name.replaceAll("_", " ")
 }
 
-export const chatRequestBody = (id: string, messages: UIMessage[]) => {
+type RequestPart =
+  | { type: "text"; text: string }
+  | { type: string; toolCallId: string; state: "output-available"; input: Record<string, never>; output: unknown }
+
+export const chatRequestBody = (id: string, messages: UIMessage[], answered: ReadonlySet<string> = new Set()) => {
   const last = messages.at(-1)
-  const parts = (last?.parts ?? []).flatMap((part) => (part.type === "text" ? [{ type: "text", text: part.text }] : []))
+
+  const parts = (last?.parts ?? []).flatMap((part): RequestPart[] => {
+    if (part.type === "text" && last?.role === "user") return [{ type: "text", text: part.text }]
+
+    if (
+      last?.role === "assistant" &&
+      isAskPart(part) &&
+      part.state === "output-available" &&
+      answered.has(part.toolCallId)
+    ) {
+      return [{ type: part.type, toolCallId: part.toolCallId, state: part.state, input: {}, output: part.output }]
+    }
+
+    return []
+  })
 
   return {
     id,
@@ -89,4 +110,25 @@ export const formatElapsed = (ms: number): string => {
   if (seconds < 60) return `${seconds}s`
 
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
+}
+
+export const sourcesOf = (message: UIMessage): SourceUrlUIPart[] => {
+  const seen = new Set<string>()
+
+  return message.parts.flatMap((part) => {
+    if (part.type !== "source-url" || seen.has(part.url) || !isWebUrl(part.url)) return []
+    seen.add(part.url)
+
+    return [part]
+  })
+}
+
+const isWebUrl = (url: string): boolean => {
+  try {
+    const { protocol } = new URL(url)
+
+    return protocol === "https:" || protocol === "http:"
+  } catch {
+    return false
+  }
 }

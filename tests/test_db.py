@@ -2,13 +2,16 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import event
 from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+from starlette.types import Message, Receive, Scope, Send
 
-from linguini.db import Database, run_migrations
+from linguini.db import Database, WriteSession, run_migrations
 from linguini.models import Household
 
 pytestmark = pytest.mark.anyio
@@ -67,3 +70,27 @@ async def test_write_later_runs_after_lock_is_released(db: Database) -> None:
     async with db.read_session() as session:
         names = sorted((await session.execute(select(Household.name))).scalars())
     assert names == ["Later", "Now"]
+
+
+async def test_write_session_commits_before_the_response_starts(db: Database) -> None:
+    app = FastAPI()
+    app.state.db = db
+
+    @app.post("/households")
+    async def create(session: WriteSession) -> None:
+        session.add(Household(name="Home"))
+
+    seen: list[int] = []
+
+    async def asgi(scope: Scope, receive: Receive, send: Send) -> None:
+        async def spy(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                async with db.read_session() as session:
+                    seen.append(len((await session.execute(select(Household))).all()))
+            await send(message)
+
+        await app(scope, receive, spy)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(asgi), base_url="http://test") as client:
+        assert (await client.post("/households")).status_code == 200
+    assert seen == [1]

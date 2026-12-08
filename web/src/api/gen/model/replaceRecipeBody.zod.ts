@@ -22,6 +22,10 @@ export const replaceRecipeBodyStepsMax = 50;
 
 export const replaceRecipeBodyAllergensMax = 30;
 
+export const replaceRecipeBodySourceUrlOneMax = 500;
+
+export const replaceRecipeBodySourceTitleOneMax = 120;
+
 
 export const ReplaceRecipeBody = zod.object({
   "title": zod.string().min(1).max(replaceRecipeBodyTitleMax),
@@ -33,7 +37,9 @@ export const ReplaceRecipeBody = zod.object({
   "optional": zod.boolean().default(replaceRecipeBodyIngredientsItemOptionalDefault)
 }).describe('One line of a recipe.')).min(1).max(replaceRecipeBodyIngredientsMax),
   "steps": zod.array(zod.string()).max(replaceRecipeBodyStepsMax).optional(),
-  "allergens": zod.array(zod.string()).max(replaceRecipeBodyAllergensMax).optional()
+  "allergens": zod.array(zod.string()).max(replaceRecipeBodyAllergensMax).optional(),
+  "source_url": zod.union([zod.url().min(1).max(replaceRecipeBodySourceUrlOneMax),zod.null()]).optional().describe('The https page the recipe was adapted from, if any'),
+  "source_title": zod.union([zod.string().max(replaceRecipeBodySourceTitleOneMax),zod.null()]).optional().describe('That page\'s title')
 }).describe('Everything needed to create or replace a recipe.')
 
 export type ReplaceRecipeBody = zod.input<typeof ReplaceRecipeBody>;

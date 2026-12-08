@@ -20,10 +20,13 @@ import {
   PromptInputTextarea,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input"
+import { AskUserPart } from "@/components/chat/ask-user-part"
+import { Sources } from "@/components/chat/sources"
 import { ToolPart } from "@/components/chat/tool-part"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { formatElapsed, keyedParts } from "@/lib/chat"
+import { isAskPart, waitingAskIds } from "@/lib/ask"
+import { formatElapsed, keyedParts, sourcesOf } from "@/lib/chat"
 import { threadChat, type ThreadChat } from "@/lib/thread-chat"
 
 type ChatViewProps = {
@@ -103,6 +106,7 @@ export const ChatView = ({ hid, tid, initialMessages, loadedAt }: ChatViewProps)
   const { queued, startedAt } = useSyncExternalStore(session.subscribe, session.getState)
   const scroll = useRef<StickToBottomContext>(null)
   const busy = status === "submitted" || status === "streaming"
+  const waiting = waitingAskIds(messages)
 
   useEffect(() => {
     session.sync(initialMessages, loadedAt)
@@ -132,12 +136,26 @@ export const ChatView = ({ hid, tid, initialMessages, loadedAt }: ChatViewProps)
                       )
                     }
 
+                    if (isAskPart(part)) {
+                      return (
+                        <AskUserPart
+                          key={key}
+                          part={part}
+                          waiting={!busy && waiting.has(part.toolCallId)}
+                          onAnswer={(output) => {
+                            session.answer(part.toolCallId, output)
+                          }}
+                        />
+                      )
+                    }
+
                     if (isToolUIPart(part)) {
                       return <ToolPart key={key} hid={hid} part={part} />
                     }
 
                     return null
                   })}
+                  {message.role === "assistant" && <Sources sources={sourcesOf(message)} />}
                 </MessageContent>
               </Message>
             ))

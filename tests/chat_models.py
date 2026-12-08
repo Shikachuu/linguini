@@ -14,8 +14,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.tools import ToolDefinition
 
 from linguini.chat.prompts import REPLY_LANGUAGE
+from linguini.chat.web import SearchHit, WebError, WebPage
 
 
 def last_user_text(messages: list[ModelMessage]) -> str:
@@ -67,6 +69,19 @@ def streamed(respond: Callable[[list[ModelMessage], AgentInfo], ModelResponse]) 
     return FunctionModel(respond, stream_function=stream)
 
 
+def questions(count: int) -> list[dict]:
+    headers = ["Diet", "Dish", "Portions", "Spice", "Time"]
+    return [
+        {
+            "header": headers[i],
+            "question": f"Question {i + 1}?",
+            "options": [{"label": "Vegan", "description": "No animal products"}, {"label": "None"}],
+            "multi_select": i == 1,
+        }
+        for i in range(count)
+    ]
+
+
 def amount(text: str) -> dict:
     qty, unit, name = text.split(" ", 2)
     return {"items": [{"name": name, "quantity": float(qty), "unit": unit}]}
@@ -79,10 +94,12 @@ class Scripted:
     gate: asyncio.Event | None = None
     gate_loop: asyncio.AbstractEventLoop | None = None
     settings_seen: list[object] = field(default_factory=list)
+    tools_seen: list[list[ToolDefinition]] = field(default_factory=list)
 
     async def stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | DeltaToolCalls]:
         self.seen.append(list(messages))
         self.settings_seen.append(info.model_settings)
+        self.tools_seen.append(list(info.function_tools))
         prompt = last_user_text(messages)
         last = messages[-1]
         if retries := retry_parts(last):
@@ -96,6 +113,19 @@ class Scripted:
             if prompt == "undo twice" and undo_calls == 1:
                 yield call("undo", {}, "call-undo-2")
                 return
+            if returns[0].tool_name == "recipe_search" and prompt.startswith("webask "):
+                yield call("ask_user_question", {"questions": questions(1)}, "call-ask")
+                return
+            if returns[0].tool_name == "ask_user_question" and prompt.startswith("webask "):
+                searches = [p.content for m in messages for p in tool_returns(m) if p.tool_name == "recipe_search"]
+                urls = [hit["url"] for hits in searches if isinstance(hits, list) for hit in hits]
+                yield call("fetch_page", {"url": urls[0]}, "call-fetch-after-ask")
+                return
+            if returns[0].tool_name == "recipe_search" and prompt.startswith("web "):
+                found = returns[0].content
+                if isinstance(found, list) and found:
+                    yield call("fetch_page", {"url": found[0]["url"]}, "call-fetch")
+                    return
             if returns[0].tool_name == "list_recipes" and prompt.startswith("cook "):
                 found = returns[0].content
                 if isinstance(found, list) and found:
@@ -134,6 +164,14 @@ class Scripted:
             yield call("remove_item", {"name": prompt[7:], "user_confirmed": False}, "call-remove")
         elif prompt.startswith("delete "):
             yield call("remove_item", {"name": prompt[7:], "user_confirmed": True}, "call-delete")
+        elif prompt.startswith("save from "):
+            recipe = {
+                "title": "Sourced",
+                "ingredients": [{"name": "rizs", "quantity": 200, "unit": "g"}],
+                "source_url": prompt[10:],
+                "source_title": "Paprikás csirke",
+            }
+            yield call("save_recipe", {"recipe": recipe}, "call-save-sourced")
         elif prompt.startswith("save "):
             recipe = {
                 "title": prompt[5:],
@@ -160,6 +198,27 @@ class Scripted:
                 yield call("kifli_search_products", {"query": prompt[5:]}, "call-shop")
             else:
                 yield f"shop tools: {sorted(t for t in tools if t.startswith('kifli'))} not connected"
+        elif prompt.startswith("ask "):
+            count = int(prompt[4:])
+            earlier = sum(
+                1 for m in messages if isinstance(m, ModelResponse) for p in m.parts if isinstance(p, ToolCallPart)
+            )
+            yield "Before I suggest anything: "
+            yield call(
+                "ask_user_question", {"questions": questions(count)}, f"call-ask{'-' + str(earlier) if earlier else ''}"
+            )
+        elif prompt == "double ask":
+            args = json.dumps({"questions": questions(1)})
+            yield {0: DeltaToolCall(name="ask_user_question", json_args=args, tool_call_id="call-ask-a")}
+            yield {1: DeltaToolCall(name="ask_user_question", json_args=args, tool_call_id="call-ask-b")}
+        elif prompt.startswith("webask "):
+            yield call("recipe_search", {"query": prompt[7:], "language": "hu"}, "call-search")
+        elif prompt.startswith("web "):
+            yield call("recipe_search", {"query": prompt[4:], "language": "hu"}, "call-search")
+        elif prompt.startswith("fetch "):
+            yield call("fetch_page", {"url": prompt[6:]}, "call-fetch-direct")
+        elif prompt == "tools":
+            yield ",".join(sorted(t.name for t in info.function_tools))
         elif prompt == "list":
             yield call("list_items", {}, "call-list-items")
         elif prompt.startswith("say "):
@@ -218,3 +277,28 @@ def vercel_body(*texts: str, roles: tuple[str, ...] | None = None, trigger: str 
 def sse_events(body: str) -> list[dict]:
     lines = [line[6:] for line in body.splitlines() if line.startswith("data: ")]
     return [json.loads(line) for line in lines if line != "[DONE]"]
+
+
+def _pages() -> dict[str, WebPage]:
+    url = "https://receptek.test/paprikas"
+    content = "Hozzávalók: 1 kg csirkecomb, 2 fej hagyma. " + "Lépés. " * 400
+    return {url: WebPage(url=url, title="Paprikás csirke", content=content)}
+
+
+@dataclass
+class FakeWeb:
+    pages: dict[str, WebPage] = field(default_factory=_pages)
+    searches: list[tuple[str, str]] = field(default_factory=list)
+    fail_search: bool = False
+    fail_fetch: bool = False
+
+    async def search(self, query: str, region: str) -> list[SearchHit]:
+        self.searches.append((query, region))
+        if self.fail_search:
+            raise WebError("RatelimitException")
+        return [SearchHit(title=p["title"], url=url, snippet=p["content"]) for url, p in self.pages.items()]
+
+    async def fetch(self, url: str) -> WebPage:
+        if self.fail_fetch or url not in self.pages:
+            raise WebError("404")
+        return self.pages[url]

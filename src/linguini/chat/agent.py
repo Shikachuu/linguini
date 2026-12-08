@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 from openai import AsyncOpenAI
 from pydantic import SecretStr
-from pydantic_ai import Agent, ModelSettings, RunContext, UsageLimits
+from pydantic_ai import Agent, DeferredToolRequests, ModelSettings, RunContext, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ModelRequest, UserPromptPart
@@ -19,10 +19,12 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.system_one import SystemOneProvider
 from pydantic_ai.toolsets import AbstractToolset
 
+from linguini.chat.ask import KitchenAskUser
 from linguini.chat.deps import AgentDeps
 from linguini.chat.guard import GuardConfig, guard_capabilities
 from linguini.chat.prompts import CHAT_CONTEXT, CHAT_SPEC, REPLY_LANGUAGE, SUMMARY_SPEC
 from linguini.chat.tools import inventory_toolset, recipe_toolset
+from linguini.chat.web import web_toolset
 from linguini.config import Settings
 
 USAGE_LIMITS = UsageLimits(request_limit=25, tool_calls_limit=40)
@@ -121,24 +123,30 @@ class ReplyLanguageReminder(AbstractCapability[AgentDeps]):
 UNSET_CANARY = "lgn-unconfigured"
 
 
+type ChatOutput = str | DeferredToolRequests
+
+
 def build_agent(
     model: Model, guard: GuardConfig | None = None, capabilities: Sequence[AbstractCapability[AgentDeps]] = ()
-) -> Agent[AgentDeps, str]:
+) -> Agent[AgentDeps, ChatOutput]:
     """Create the household agent bound to ``model``.
 
     Without ``guard`` the topic gate is off; redaction, tool screening and the output buffer always run.
 
     Returns:
-        The agent, with the inventory and recipe toolsets attached.
+        The agent, with the inventory, recipe and web toolsets attached. A run that asks the user a question ends
+        with ``DeferredToolRequests``.
     """
     agent = Agent.from_file(
         CHAT_SPEC,
         deps_type=AgentDeps,
+        output_type=[str, DeferredToolRequests],
         model=model,
         instructions=chat_context,
-        toolsets=[inventory_toolset, recipe_toolset],
+        toolsets=[inventory_toolset, recipe_toolset, web_toolset.filtered(lambda ctx, _: ctx.deps.web is not None)],
         capabilities=[
             ReplyLanguageReminder(),
+            KitchenAskUser(answerer=None),
             *guard_capabilities(guard or GuardConfig(UNSET_CANARY)),
             *capabilities,
         ],

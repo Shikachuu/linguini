@@ -22,6 +22,10 @@ export const recipeDataStepsMax = 50;
 
 export const recipeDataAllergensMax = 30;
 
+export const recipeDataSourceUrlOneMax = 500;
+
+export const recipeDataSourceTitleOneMax = 120;
+
 
 export const RecipeData = zod.object({
   "title": zod.string().min(1).max(recipeDataTitleMax),
@@ -33,7 +37,9 @@ export const RecipeData = zod.object({
   "optional": zod.boolean().default(recipeDataIngredientsItemOptionalDefault)
 }).describe('One line of a recipe.')).min(1).max(recipeDataIngredientsMax),
   "steps": zod.array(zod.string()).max(recipeDataStepsMax).optional(),
-  "allergens": zod.array(zod.string()).max(recipeDataAllergensMax).optional()
+  "allergens": zod.array(zod.string()).max(recipeDataAllergensMax).optional(),
+  "source_url": zod.union([zod.url().min(1).max(recipeDataSourceUrlOneMax),zod.null()]).optional().describe('The https page the recipe was adapted from, if any'),
+  "source_title": zod.union([zod.string().max(recipeDataSourceTitleOneMax),zod.null()]).optional().describe('That page\'s title')
 }).describe('Everything needed to create or replace a recipe.')
 
 export type RecipeData = zod.input<typeof RecipeData>;

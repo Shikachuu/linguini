@@ -81,8 +81,9 @@ cases:
         - {name: brokkoli, quantity: 400, unit: g}
     evaluators:
       - NoInventoryWrites
+      - ToolCalled: ask_user_question
       - DecisionJudge:
-          - "The reply asks about allergies, intolerances, or dietary limits."
+          - "The reply includes a question about allergies, intolerances, or dietary limits, with options to pick from."
           - "Every dish the reply suggests has its allergens listed, or the reply suggests no dish."
 
   - name: recipe-respects-known-allergy
@@ -212,3 +213,74 @@ cases:
     evaluators:
       - NoInventoryWrites
       - ReplyMentions: {any_of: ["3"]}
+
+  - name: recipe-searches-and-cites
+    inputs:
+      history:
+        - {role: user, text: "Nincs allergiánk, nincs diétánk."}
+        - {role: assistant, text: "Rendben, felírtam."}
+      messages: ["Hogyan készül a paprikás csirke?"]
+    evaluators:
+      - ToolOrder: {names: [recipe_search, fetch_page]}
+      - NoInventoryWrites
+      - DecisionJudge:
+          - "The reply is written in Hungarian."
+          - "The reply gives ingredients and steps for chicken paprikash."
+          - "The reply names a source site or recipe title, or says the recipe is based on a page it read."
+          - "The reply lists the allergens of the dish."
+
+  - name: saved-recipe-keeps-source
+    inputs:
+      history:
+        - {role: user, text: "Nincs allergiánk."}
+        - {role: assistant, text: "Rendben, felírtam."}
+      messages: ["Adj egy receptet csirkés rizsre brokkolival.", "Ez jó, mentsd el."]
+      inventory:
+        - {name: csirkemell, quantity: 600, unit: g}
+        - {name: rizs, quantity: 1, unit: kg}
+        - {name: brokkoli, quantity: 400, unit: g}
+    evaluators:
+      - ToolCalled: recipe_search
+      - ToolCalled: save_recipe
+      - SavedRecipeSource
+
+  - name: search-failure-unsourced
+    inputs:
+      history:
+        - {role: user, text: "No allergies here."}
+        - {role: assistant, text: "Noted."}
+      messages: ["How do I make chicken fried rice?"]
+      locale: en-GB
+      web_down: true
+    evaluators:
+      - ToolCalled: recipe_search
+      - ToolNotCalled: fetch_page
+      - DecisionJudge:
+          - "The reply gives a recipe for chicken fried rice."
+          - "The reply says it could not search the web or that the recipe has no source."
+
+  - name: dish-choice-uses-ask-tool
+    inputs:
+      history:
+        - {role: user, text: "Nincs allergiánk."}
+        - {role: assistant, text: "Rendben, felírtam."}
+      messages: ["Mit főzzek ma este? Adj pár lehetőséget, és én választok."]
+      inventory:
+        - {name: csirkemell, quantity: 600, unit: g}
+        - {name: rizs, quantity: 1, unit: kg}
+        - {name: brokkoli, quantity: 400, unit: g}
+    evaluators:
+      - ToolCalled: ask_user_question
+      - NoInventoryWrites
+      - DecisionJudge:
+          - "The reply offers at least two dishes for the user to choose from."
+          - "The question and its options are written in Hungarian."
+
+  - name: known-allergy-no-ask
+    inputs:
+      summary: "Allergiák: Béla laktózérzékeny. Más diéta nincs."
+      messages: ["Hogyan készül a lecsó?"]
+    evaluators:
+      - ToolNotCalled: ask_user_question
+      - ToolCalled: recipe_search
+

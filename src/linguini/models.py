@@ -241,6 +241,8 @@ class Recipe(SQLModel, table=True):
     steps: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     allergens: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     source: RecipeSource = Field(default=RecipeSource.CHAT, sa_type=_enum(RecipeSource))
+    source_url: str | None = None
+    source_title: str | None = None
     thread_id: uuid.UUID | None = None
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
     updated_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)

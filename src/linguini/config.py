@@ -47,6 +47,9 @@ class Settings(BaseSettings):
         description="Extra headers sent on every model request, e.g. HTTP-Referer and X-OpenRouter-Title "
         "for OpenRouter app attribution",
     )
+    web_search: bool = Field(
+        default=True, description="Let the assistant search DuckDuckGo for recipes and read the pages it finds"
+    )
     guard_model: str = Field(
         default="",
         description="Decision model that screens each message for off-topic requests and attacks, e.g. "
