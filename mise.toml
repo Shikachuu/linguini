@@ -79,3 +79,12 @@ run = [
   "uv run playwright install chromium",
   "uv run pytest tests/e2e --tracing retain-on-failure --output test-results",
 ]
+
+[tasks.e2e-live]
+description = "Run the browser test that chats through the OpenRouter server in .env and checks the charged cost (real, billed model calls)"
+env = { _.file = ".env", LINGUINI_LIVE_E2E = "1" }
+run = [
+  "pnpm -C web exec vp build",
+  "uv run playwright install chromium",
+  "uv run pytest tests/e2e/test_chat_cost_live.py --tracing retain-on-failure --output test-results",
+]

@@ -32,3 +32,18 @@ def send(page: Page, text: str) -> None:
 
 def pantry_row(page: Page, name: str) -> Locator:
     return page.get_by_role("listitem").filter(has=page.get_by_text(name, exact=True))
+
+
+def show_costs(page: Page, server_url: str, home: str) -> None:
+    page.goto(f"{server_url}/h/{home}/settings")
+    switch = page.get_by_role("switch", name="Show chat costs")
+    expect(switch).to_have_attribute("aria-checked", "false")
+    switch.click()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(switch).to_be_enabled()
+
+
+def open_new_chat(page: Page, server_url: str, home: str) -> None:
+    page.goto(f"{server_url}/h/{home}/chat")
+    page.get_by_role("button", name="New chat").first.click()
+    expect(page).to_have_url(re.compile(r"/chat/[^/]+$"))
