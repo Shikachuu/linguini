@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from pydantic_ai.mcp import MCPToolsetClient
 
 from linguini.chat.prompts import ChatContext
+from linguini.chat.usage import UsageRecord
 from linguini.db import Database
 from linguini.kifli.oauth import LiveConnection
 
@@ -60,6 +61,7 @@ class AgentDeps:
     resume: bool = False
     answer_text: str = ""
     guard: GuardState = field(default_factory=GuardState)
+    usage: UsageRecord = field(default_factory=UsageRecord)
 
     def prompt_context(self) -> ChatContext:
         """The facts about this run that the instructions mention.

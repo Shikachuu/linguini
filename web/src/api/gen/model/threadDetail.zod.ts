@@ -12,8 +12,17 @@ export const ThreadDetail = zod.object({
   "created_by": zod.uuid(),
   "created_at": zod.iso.datetime({"offset":true}),
   "updated_at": zod.iso.datetime({"offset":true}),
-  "messages": zod.array(zod.record(zod.string(), zod.unknown()))
-}).describe('A thread with its messages in Vercel AI SDK UIMessage form.')
+  "messages": zod.array(zod.record(zod.string(), zod.unknown())),
+  "cost": zod.union([zod.object({
+  "usd": zod.number(),
+  "billed_requests": zod.int(),
+  "estimated_requests": zod.int(),
+  "unpriced_requests": zod.int(),
+  "input_tokens": zod.int(),
+  "cache_read_tokens": zod.int(),
+  "output_tokens": zod.int()
+}).describe('What a thread has cost so far, with how many of its model requests were billed, estimated or unpriced.'),zod.null()]).optional()
+}).describe('A thread with its messages in Vercel AI SDK UIMessage form, and its cost when the household tracks it.')
 
 export type ThreadDetail = zod.input<typeof ThreadDetail>;
 export type ThreadDetailOutput = zod.output<typeof ThreadDetail>;

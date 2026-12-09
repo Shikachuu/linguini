@@ -19,6 +19,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
     repair_messages,
 )
+from pydantic_ai.models import Model
 from pydantic_core import to_json, to_jsonable_python
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
@@ -26,6 +27,7 @@ from sqlmodel import col, select
 from linguini.chat.ask import pending_asks
 from linguini.chat.prompts import SUMMARY_INPUT, SummaryInput
 from linguini.chat.redact import redact_text
+from linguini.chat.usage import UsageRecord
 from linguini.db import Database
 from linguini.inventory.units import Unit, format_quantity
 from linguini.models import InventoryItem, Run, RunStatus, Thread
@@ -155,10 +157,14 @@ async def summarize_if_needed(
     summarizer: Agent[None, str],
     budget: int,
     model_settings: ModelSettings | None = None,
+    *,
+    model: Model | None = None,
+    usage: UsageRecord | None = None,
 ) -> bool:
     """Fold older runs into the thread summary when the history exceeds ``budget`` tokens.
 
-    A failing or slow summarizer is logged and skipped so the chat still answers.
+    A failing or slow summarizer is logged and skipped so the chat still answers. ``model`` replaces the
+    summarizer's own model, and the summary request is added to ``usage`` when given.
 
     Returns:
         True when a new summary was stored.
@@ -169,7 +175,7 @@ async def summarize_if_needed(
     previous, runs = folded
     try:
         async with asyncio.timeout(SUMMARY_TIMEOUT):
-            summary = await _fold(summarizer, previous, runs, model_settings)
+            summary = await _fold(summarizer, previous, runs, model_settings, model, usage)
     except Exception:
         log.exception("summarizing thread %s failed; continuing without a new summary", thread_id)
         return False
@@ -193,10 +199,17 @@ async def _runs_to_fold(db: Database, thread_id: uuid.UUID, budget: int) -> tupl
 
 
 async def _fold(
-    summarizer: Agent[None, str], previous: str | None, runs: Sequence[Run], model_settings: ModelSettings | None
+    summarizer: Agent[None, str],
+    previous: str | None,
+    runs: Sequence[Run],
+    model_settings: ModelSettings | None,
+    model: Model | None,
+    usage: UsageRecord | None,
 ) -> str:
     prompt = summary_prompt(previous, render_for_summary(thread_messages(runs)))
-    result = await summarizer.run(prompt, usage_limits=SUMMARY_LIMITS, model_settings=model_settings)
+    result = await summarizer.run(prompt, model=model, usage_limits=SUMMARY_LIMITS, model_settings=model_settings)
+    if usage is not None:
+        usage.add(result.new_messages())
     return result.output
 
 

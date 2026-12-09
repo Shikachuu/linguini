@@ -10,9 +10,10 @@ from pydantic import SecretStr
 from pydantic_ai import Agent, DeferredToolRequests, ModelSettings, RunContext, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.messages import ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models import Model, ModelRequestContext, create_async_httpx2_client
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.models.system_one import SystemOneModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -31,8 +32,13 @@ USAGE_LIMITS = UsageLimits(request_limit=25, tool_calls_limit=40)
 RUN_TIMEOUT = 180.0
 
 
-def build_model(settings: Settings, model_settings: ModelSettings | None = None) -> Model:
+OPENROUTER_HOST = "openrouter.ai"
+
+
+def build_model(settings: Settings, model_settings: ModelSettings | None = None, *, billed: bool = False) -> Model:
     """Construct the chat model for the configured OpenAI-compatible server.
+
+    With ``billed``, the model is an OpenRouter model, which records the cost OpenRouter charged for each response.
 
     Returns:
         A chat-completions model.
@@ -48,7 +54,28 @@ def build_model(settings: Settings, model_settings: ModelSettings | None = None)
         openai_supports_strict_tool_definition=settings.model_profile.get("strict_tools", True),
         supports_json_schema_output=settings.model_profile.get("json_schema_output", True),
     )
-    return OpenAIChatModel(settings.model, provider=provider, profile=profile, settings=model_settings)
+    model_class = OpenRouterModel if billed else OpenAIChatModel
+    return model_class(settings.model, provider=provider, profile=profile, settings=model_settings)
+
+
+@dataclass(frozen=True)
+class BilledModels:
+    """Chat and summary models that record the billed cost, for households that track it."""
+
+    chat: Model
+    summary: Model
+
+
+def build_billed_models(settings: Settings) -> BilledModels | None:
+    """The billed variants of the chat and summary models.
+
+    Returns:
+        The models, or None when the server is not OpenRouter and only list-price estimates are available.
+    """
+    if settings.openai_base_url is None or settings.openai_base_url.host != OPENROUTER_HOST:
+        return None
+    summary = settings.model_copy(update={"model": settings.summary_model or settings.model})
+    return BilledModels(chat=build_model(settings, billed=True), summary=build_model(summary, billed=True))
 
 
 def decisions_key(settings: Settings) -> SecretStr | None:
@@ -120,6 +147,22 @@ class ReplyLanguageReminder(AbstractCapability[AgentDeps]):
         return replace(request_context, messages=messages)
 
 
+@dataclass
+class UsageTracker(AbstractCapability[AgentDeps]):
+    """Count each model response as it arrives, so a run that fails later still records what it was billed."""
+
+    async def after_model_request(
+        self, ctx: RunContext[AgentDeps], *, request_context: ModelRequestContext, response: ModelResponse
+    ) -> ModelResponse:
+        """Add the response's usage to the run's record.
+
+        Returns:
+            The response, unchanged.
+        """
+        ctx.deps.usage.add([response])
+        return response
+
+
 UNSET_CANARY = "lgn-unconfigured"
 
 
@@ -147,6 +190,7 @@ def build_agent(
         capabilities=[
             ReplyLanguageReminder(),
             KitchenAskUser(answerer=None),
+            UsageTracker(),
             *guard_capabilities(guard or GuardConfig(UNSET_CANARY)),
             *capabilities,
         ],

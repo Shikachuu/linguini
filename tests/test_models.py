@@ -9,24 +9,32 @@ from pydantic import HttpUrl, SecretStr, ValidationError
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 
-from linguini.chat.agent import build_decision_model, build_model, session_settings
+from linguini.chat.agent import build_billed_models, build_decision_model, build_model, session_settings
 from linguini.chat.guard import build_gate, classify
+from linguini.chat.usage import UsageRecord
 from linguini.config import Settings
+
+BILLED_USAGE = {"prompt_tokens": 120, "completion_tokens": 8, "total_tokens": 128, "cost": 0.00042}
 
 
 class _Completions(BaseHTTPRequestHandler):
     seen: ClassVar[list[dict[str, str]]] = []
 
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers["content-length"]))
+        request = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.seen.append({"path": self.path, **{k.lower(): v for k, v in self.headers.items()}})
+        if request.get("stream"):
+            self._stream()
+            return
         body = json.dumps(
             {
                 "id": "c1",
                 "object": "chat.completion",
                 "created": 0,
                 "model": "deepseek-v4.1-flash",
+                "provider": "DeepSeek",
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}],
+                "usage": BILLED_USAGE,
             }
         ).encode()
         self.send_response(200)
@@ -34,6 +42,23 @@ class _Completions(BaseHTTPRequestHandler):
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _stream(self) -> None:
+        base = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "deepseek-v4.1-flash"}
+        chunks = [
+            {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hi"}}]},
+            {
+                **base,
+                "provider": "DeepSeek",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "usage": BILLED_USAGE,
+            },
+        ]
+        body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(body.encode())
 
     def log_message(self, format: str, *args: object) -> None:
         pass
@@ -132,3 +157,46 @@ def test_invalid_app_headers_are_rejected(headers: dict[str, str], error: str) -
 def test_app_headers_parse_from_json_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LINGUINI_APP_HEADERS", json.dumps(APP_HEADERS))
     assert Settings(secret_key=SecretStr("x")).app_headers == APP_HEADERS
+
+
+def test_billed_models_only_for_openrouter() -> None:
+    assert build_billed_models(Settings(secret_key=SecretStr("x"))) is None
+    ollama = Settings(secret_key=SecretStr("x"), openai_base_url=HttpUrl("http://ollama:11434/v1"))
+    assert build_billed_models(ollama) is None
+    openrouter = Settings(
+        secret_key=SecretStr("x"),
+        openai_base_url=HttpUrl("https://openrouter.ai/api/v1"),
+        model="deepseek/deepseek-v4.1-flash",
+        summary_model="openai/gpt-5.4-mini",
+    )
+    billed = build_billed_models(openrouter)
+    assert billed is not None
+    assert (billed.chat.model_name, billed.summary.model_name) == (
+        "deepseek/deepseek-v4.1-flash",
+        "openai/gpt-5.4-mini",
+    )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_billed_model_records_the_charged_cost(llm_url: str, stream: bool) -> None:
+    settings = Settings(secret_key=SecretStr("x"), openai_base_url=HttpUrl(llm_url), model="deepseek-v4.1-flash")
+    agent = Agent(build_model(settings, billed=True))
+    if stream:
+        async with agent.run_stream("hello") as run:
+            assert await run.get_output() == "hi"
+        messages = run.new_messages()
+    else:
+        messages = (await agent.run("hello")).new_messages()
+    usage = UsageRecord()
+    usage.add(messages)
+    assert (usage.requests, usage.billed_requests, usage.input_tokens, usage.output_tokens) == (1, 1, 120, 8)
+    assert str(usage.cost) == "0.00042"
+
+
+@pytest.mark.anyio
+async def test_plain_model_does_not_see_the_charged_cost(llm_url: str) -> None:
+    settings = Settings(secret_key=SecretStr("x"), openai_base_url=HttpUrl(llm_url), model="deepseek-v4.1-flash")
+    usage = UsageRecord()
+    usage.add((await Agent(build_model(settings)).run("hello")).new_messages())
+    assert (usage.requests, usage.billed_requests, usage.input_tokens) == (1, 0, 120)

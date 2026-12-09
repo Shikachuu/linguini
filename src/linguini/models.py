@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Column, Enum, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, Enum, Text, UniqueConstraint, false
 from sqlmodel import Field, SQLModel
 
 from linguini.db import UTCDateTime, utcnow
@@ -159,6 +159,7 @@ class Household(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=_uuid, primary_key=True)
     name: str
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    track_cost: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
 
 
 class Membership(SQLModel, table=True):

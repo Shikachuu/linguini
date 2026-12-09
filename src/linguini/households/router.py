@@ -23,12 +23,20 @@ class HouseholdIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
+class HouseholdPatch(BaseModel):
+    """Rename a household or turn cost tracking on or off; omitted fields stay as they are."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    track_cost: bool | None = None
+
+
 class HouseholdOut(BaseModel):
     """A household as returned to clients."""
 
     id: uuid.UUID
     name: str
     created_at: datetime
+    track_cost: bool
 
 
 class MemberOut(BaseModel):
@@ -80,11 +88,14 @@ async def get_household(household: MemberHousehold) -> HouseholdOut:
 
 
 @router.patch("/households/{household_id}")
-async def rename_household(household: MemberHousehold, body: HouseholdIn, session: WriteSession) -> HouseholdOut:
-    """Rename a household."""
+async def update_household(household: MemberHousehold, body: HouseholdPatch, session: WriteSession) -> HouseholdOut:
+    """Rename a household or show or hide what its chats cost."""
     row = await session.get(Household, household.id)
     if row is not None:
-        row.name = body.name
+        if body.name is not None:
+            row.name = body.name
+        if body.track_cost is not None:
+            row.track_cost = body.track_cost
         await session.flush()
     return HouseholdOut.model_validate(row or household, from_attributes=True)
 

@@ -30,7 +30,8 @@ import {
 } from '../../model';
 import type {
   HTTPValidationError,
-  HouseholdIn
+  HouseholdIn,
+  HouseholdPatch
 } from '../../model';
 
 import * as zod from 'zod';
@@ -351,7 +352,7 @@ export function useGetHousehold<TData = Awaited<ReturnType<typeof getHousehold>>
 
 
 
-export const getRenameHouseholdUrl = (householdId: string,) => {
+export const getUpdateHouseholdUrl = (householdId: string,) => {
 
 
 
@@ -360,11 +361,11 @@ export const getRenameHouseholdUrl = (householdId: string,) => {
 }
 
 /**
- * Rename a household.
- * @summary Rename Household
+ * Rename a household or show or hide what its chats cost.
+ * @summary Update Household
  */
-export const renameHousehold = async (householdId: string,
-    householdIn: HouseholdIn, options?: Parameters<typeof apiFetch>[1]): Promise<HouseholdOut> => {
+export const updateHousehold = async (householdId: string,
+    householdPatch: HouseholdPatch, options?: Parameters<typeof apiFetch>[1]): Promise<HouseholdOut> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -380,12 +381,12 @@ export const renameHousehold = async (householdId: string,
     }
     return headers;
   };
-return apiFetch<HouseholdOut>(getRenameHouseholdUrl(householdId),
+return apiFetch<HouseholdOut>(getUpdateHouseholdUrl(householdId),
   {
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(householdIn),
+    body: JSON.stringify(householdPatch),
     schema: HouseholdOut
   }
 );}
@@ -394,13 +395,13 @@ return apiFetch<HouseholdOut>(getRenameHouseholdUrl(householdId),
 
 
 
-export const getRenameHouseholdMutationKey = () => ['renameHousehold'] as const;
+export const getUpdateHouseholdMutationKey = () => ['updateHousehold'] as const;
 
-export const getRenameHouseholdMutationOptions = <TError = ErrorType<HTTPValidationError>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameHousehold>>, TError,RenameHouseholdMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof renameHousehold>>, TError,RenameHouseholdMutationVariables, TContext> => {
+export const getUpdateHouseholdMutationOptions = <TError = ErrorType<HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateHousehold>>, TError,UpdateHouseholdMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateHousehold>>, TError,UpdateHouseholdMutationVariables, TContext> => {
 
-const mutationKey = getRenameHouseholdMutationKey();
+const mutationKey = getUpdateHouseholdMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -410,10 +411,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renameHousehold>>, RenameHouseholdMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateHousehold>>, UpdateHouseholdMutationVariables> = (props) => {
           const {householdId,data} = props ?? {};
 
-          return  renameHousehold(householdId,data,requestOptions)
+          return  updateHousehold(householdId,data,requestOptions)
         }
 
 
@@ -423,23 +424,23 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type RenameHouseholdMutationResult = NonNullable<Awaited<ReturnType<typeof renameHousehold>>>
-    export type RenameHouseholdMutationBody = HouseholdIn
-    export type RenameHouseholdMutationError = ErrorType<HTTPValidationError>
-    export type RenameHouseholdMutationVariables = {householdId: string;data: HouseholdIn}
+    export type UpdateHouseholdMutationResult = NonNullable<Awaited<ReturnType<typeof updateHousehold>>>
+    export type UpdateHouseholdMutationBody = HouseholdPatch
+    export type UpdateHouseholdMutationError = ErrorType<HTTPValidationError>
+    export type UpdateHouseholdMutationVariables = {householdId: string;data: HouseholdPatch}
 
     /**
- * @summary Rename Household
+ * @summary Update Household
  */
-export const useRenameHousehold = <TError = ErrorType<HTTPValidationError>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameHousehold>>, TError,RenameHouseholdMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+export const useUpdateHousehold = <TError = ErrorType<HTTPValidationError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateHousehold>>, TError,UpdateHouseholdMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof renameHousehold>>,
+        Awaited<ReturnType<typeof updateHousehold>>,
         TError,
-        RenameHouseholdMutationVariables,
+        UpdateHouseholdMutationVariables,
         TContext
       > => {
-      return useMutation(getRenameHouseholdMutationOptions(options), queryClient);
+      return useMutation(getUpdateHouseholdMutationOptions(options), queryClient);
     }
     export const getDeleteHouseholdUrl = (householdId: string,) => {
 

@@ -11,6 +11,7 @@ from flows import create_household, sign_in
 from idp import FakeIdp, start_idp
 from playwright.sync_api import BrowserContext, Page, Route, ViewportSize
 from pydantic import HttpUrl
+from pydantic_ai.models import Model
 from pydantic_ai.models.test import TestModel
 from pytest_playwright.pytest_playwright import CreateContextCallback
 
@@ -51,16 +52,18 @@ def scripted() -> Scripted:
 
 
 @pytest.fixture
-def server_url(settings: Settings, scripted: Scripted, providers: object, idp: FakeIdp) -> Iterator[str]:
+def app_models(scripted: Scripted) -> dict[str, Model]:
+    return {"model": scripted.model(), "summary_model": TestModel(custom_output_text="SUMMARY")}
+
+
+@pytest.fixture
+def server_url(settings: Settings, app_models: dict[str, Model], providers: object, idp: FakeIdp) -> Iterator[str]:
     if not (DIST / "index.html").is_file():
         pytest.fail(f"{DIST} has no build; run `mise run build` first")
     port = free_port()
     url = f"http://127.0.0.1:{port}"
     app = create_app(
-        settings.model_copy(update={"public_url": HttpUrl(url), "static_dir": DIST}),
-        model=scripted.model(),
-        summary_model=TestModel(custom_output_text="SUMMARY"),
-        web=FakeWeb(),
+        settings.model_copy(update={"public_url": HttpUrl(url), "static_dir": DIST}), web=FakeWeb(), **app_models
     )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)

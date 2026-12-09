@@ -21,6 +21,8 @@ mise pins Node and pnpm next to uv; run `pnpm -C web install` once. `mise run de
 
 `mise run e2e` builds the web app and runs the browser tests in `tests/e2e/` with Playwright and Chromium. Each test starts the API in-process on a random port with a scripted model and a fake Google and Apple sign-in page, so no model server or real accounts are needed. A failing test leaves a trace in `test-results/`; open it with `uv run playwright show-trace`. The plain `pytest` run skips these tests.
 
+`mise run e2e-live` runs one browser test against the OpenRouter server in `.env` instead of the scripted model, so its model calls are real and billed. It turns on chat costs for a new household, asks the assistant to add rice to the pantry, and checks that the run stored the cost OpenRouter charged for every request and that the chat header shows that amount. `mise run e2e` skips it unless `LINGUINI_LIVE_E2E=1` is set.
+
 ### Prompts and evals
 
 The model-visible prompts live in `src/linguini/prompts/`. `chat.yaml` and `summary.yaml` are pydantic-ai agent specs loaded with `Agent.from_file`; they hold the static instructions, the agent name, retries, and model settings. `chat_context.hbs` and `summary_input.hbs` are Handlebars templates for the per-run context and the summarizer's input. `reply_language.md` is sent after the newest message on every model request but never stored; the system instructions sit above the whole history, so on their own they let a thread that started in Hungarian pull English replies back to Hungarian. Tool descriptions stay in the docstrings in `src/linguini/chat/tools.py`. `tests/test_prompts.py` pins the rendered context for every state the template can be in, so a template edit that changes what the model sees fails until the test is updated. The static instructions in the YAML are not duplicated in a test; the evals cover their effect.
@@ -128,6 +130,12 @@ Every setting is an environment variable with the `LINGUINI_` prefix. Docker sec
 | `DATA_DIR`, `STATIC_DIR` | no | Set by the image; override only for local runs. |
 
 OpenRouter spreads requests across the hosts that serve a model, and the cheapest host does not always win. To try the cheapest host first, set the default provider sort to Price at https://openrouter.ai/settings/preferences. The cheapest host sometimes runs a compressed model that is worse at tool calls; exclude it at https://openrouter.ai/settings/privacy.
+
+### Chat costs
+
+Every run stores its token counts and cost in `runs.usage`, covering the chat model, the summarizer and the topic gate. A household shows the totals only after a member turns on "Show chat costs" in its settings; each chat header then shows what that chat has cost so far, with the token counts in its tooltip.
+
+Where the cost comes from depends on the server. With `OPENAI_BASE_URL` on openrouter.ai, a household with cost display on is served through pydantic-ai's `OpenRouterModel`, which reads the amount OpenRouter charged from each response. Households with the display off keep the plain OpenAI-compatible model, and their runs store a list-price estimate from genai-prices when it knows the model. On other servers the cost is always that estimate. The topic gate's decision model never reports a charge, so its requests are estimated or, when genai-prices does not know the model, counted without a price. The header marks a total with `est.` when no request in it was billed, and with `+` when some requests have no price; its tooltip gives the counts. Usage is counted per model response, so a run that fails after some responses still records them. A reply stopped mid-stream records nothing for the cut response, because the stream ended before the server sent its usage. Runs stored before this feature count as nothing.
 
 Login providers are optional. `GET /api/config` tells the web app which ones are enabled. Apple requires a paid Apple Developer membership per self-hoster; there is no shared client.
 
