@@ -1,7 +1,9 @@
 import { ApiError } from "@/api/fetcher"
 
 export const errorMessage = (cause: unknown): string => {
-  if (cause instanceof Error) return cause.message
+  if (cause instanceof Error) {
+    return cause.message
+  }
 
   return "Something went wrong"
 }

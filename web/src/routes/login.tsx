@@ -5,7 +5,8 @@ import { Wordmark } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { loginHref, type Provider } from "@/lib/session"
+import { loginHref } from "@/lib/session"
+import type { Provider } from "@/lib/session"
 
 const nonEmptyText = z.string().min(1)
 
@@ -16,7 +17,7 @@ const searchText = z
 
 const loginSearch = z.object({ return_to: searchText, invite: searchText, login_error: searchText })
 
-const PROVIDERS: { id: Provider; label: string }[] = [
+const PROVIDERS: Array<{ id: Provider; label: string }> = [
   { id: "google", label: "Continue with Google" },
   { id: "apple", label: "Continue with Apple" },
 ]

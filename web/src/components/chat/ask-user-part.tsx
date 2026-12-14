@@ -4,20 +4,25 @@ import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { type AskAnswer, type AskOutput, type AskQuestion, askResult, askInput, MAX_ANSWER_CHARS } from "@/lib/ask"
+import { askResult, askInput, MAX_ANSWER_CHARS } from "@/lib/ask"
+import type { AskAnswer, AskOutput, AskQuestion } from "@/lib/ask"
 
-type Choice = { selected: string[]; other: string }
+type Choice = { selected: Array<string>; other: string }
 
 const answerOf = (question: AskQuestion, choice: Choice): AskAnswer | null => {
   const other = choice.other.trim()
 
-  if (other !== "") return { header: question.header, custom_answer: other }
+  if (other !== "") {
+    return { header: question.header, custom_answer: other }
+  }
 
   return choice.selected.length > 0 ? { header: question.header, selected: choice.selected } : null
 }
 
 const toggle = (question: AskQuestion, choice: Choice, label: string): Choice => {
-  if (!question.multi_select) return { selected: [label], other: "" }
+  if (!question.multi_select) {
+    return { selected: [label], other: "" }
+  }
 
   const selected = choice.selected.includes(label)
     ? choice.selected.filter((picked) => picked !== label)
@@ -73,8 +78,8 @@ const QuestionField = ({
   </fieldset>
 )
 
-const AskForm = ({ questions, onAnswer }: { questions: AskQuestion[]; onAnswer: (output: AskOutput) => void }) => {
-  const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => ({ selected: [], other: "" })))
+const AskForm = ({ questions, onAnswer }: { questions: Array<AskQuestion>; onAnswer: (output: AskOutput) => void }) => {
+  const [choices, setChoices] = useState<Array<Choice>>(() => questions.map(() => ({ selected: [], other: "" })))
   const answers = questions.map((question, index) => answerOf(question, choices[index] ?? { selected: [], other: "" }))
   const complete = answers.every((answer) => answer !== null)
 
@@ -84,7 +89,9 @@ const AskForm = ({ questions, onAnswer }: { questions: AskQuestion[]; onAnswer: 
       onSubmit={(event) => {
         event.preventDefault()
 
-        if (complete) onAnswer({ answers: answers.filter((answer) => answer !== null) })
+        if (complete) {
+          onAnswer({ answers: answers.filter((answer) => answer !== null) })
+        }
       }}
     >
       {questions.map((question, index) => (
@@ -117,9 +124,13 @@ const AskForm = ({ questions, onAnswer }: { questions: AskQuestion[]; onAnswer: 
 }
 
 const Answered = ({ result }: { result: ReturnType<typeof askResult.safeParse> }) => {
-  if (!result.success) return <p className="text-sm text-muted-foreground">Answered</p>
+  if (!result.success) {
+    return <p className="text-sm text-muted-foreground">Answered</p>
+  }
 
-  if (result.data.kind === "closed") return <p className="text-sm text-muted-foreground">{result.data.label}</p>
+  if (result.data.kind === "closed") {
+    return <p className="text-sm text-muted-foreground">{result.data.label}</p>
+  }
 
   return (
     <dl className="grid gap-1 text-sm">
@@ -133,7 +144,7 @@ const Answered = ({ result }: { result: ReturnType<typeof askResult.safeParse> }
   )
 }
 
-const Unanswered = ({ questions, streaming }: { questions: AskQuestion[]; streaming: boolean }) => (
+const Unanswered = ({ questions, streaming }: { questions: Array<AskQuestion>; streaming: boolean }) => (
   <>
     <ul className="grid gap-1 text-sm">
       {questions.map((question) => (
@@ -151,13 +162,17 @@ const AskBody = ({
   onAnswer,
 }: {
   part: ToolUIPart
-  questions: AskQuestion[]
+  questions: Array<AskQuestion>
   waiting: boolean
   onAnswer: (output: AskOutput) => void
 }) => {
-  if (part.state === "output-available") return <Answered result={askResult.safeParse(part.output)} />
+  if (part.state === "output-available") {
+    return <Answered result={askResult.safeParse(part.output)} />
+  }
 
-  if (waiting) return <AskForm questions={questions} onAnswer={onAnswer} />
+  if (waiting) {
+    return <AskForm questions={questions} onAnswer={onAnswer} />
+  }
 
   return <Unanswered questions={questions} streaming={part.state === "input-streaming"} />
 }
@@ -173,7 +188,9 @@ export const AskUserPart = ({
 }) => {
   const input = askInput.safeParse(part.input)
 
-  if (!input.success) return null
+  if (!input.success) {
+    return null
+  }
 
   return (
     <section aria-label="Questions from the assistant" className="grid gap-3 rounded-lg border p-3">

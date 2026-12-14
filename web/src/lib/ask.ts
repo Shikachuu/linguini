@@ -1,4 +1,5 @@
-import { isToolUIPart, type ToolUIPart, type UIMessage } from "ai"
+import { isToolUIPart } from "ai"
+import type { ToolUIPart, UIMessage } from "ai"
 import { z } from "zod"
 
 export const ASK_TOOL = "ask_user_question"
@@ -20,17 +21,21 @@ export const askInput = z.object({ questions: z.array(question) })
 
 export type AskQuestion = z.infer<typeof question>
 
-export type AskAnswer = { header: string; selected: string[] } | { header: string; custom_answer: string }
+export type AskAnswer = { header: string; selected: Array<string> } | { header: string; custom_answer: string }
 
-export type AskOutput = { answers: AskAnswer[] } | { cancelled: true }
+export type AskOutput = { answers: Array<AskAnswer> } | { cancelled: true }
 
 export const isAskPart = (part: UIMessage["parts"][number]): part is ToolUIPart =>
   isToolUIPart(part) && part.type === ASK_PART
 
 const closedLabel = (text: string): string => {
-  if (text.startsWith("The user declined")) return "Declined"
+  if (text.startsWith("The user declined")) {
+    return "Declined"
+  }
 
-  if (text.startsWith("The user did not answer")) return "Skipped"
+  if (text.startsWith("The user did not answer")) {
+    return "Skipped"
+  }
 
   return "Not answered"
 }
@@ -56,16 +61,16 @@ export const askResult = z.union([
   z.string().transform((text) => ({ kind: "closed" as const, label: closedLabel(text) })),
 ])
 
-const askParts = (messages: UIMessage[]): ToolUIPart[] => {
+const askParts = (messages: Array<UIMessage>): Array<ToolUIPart> => {
   const last = messages.at(-1)
 
   return last?.role === "assistant" ? last.parts.filter((part) => isAskPart(part)) : []
 }
 
-export const waitingAskIds = (messages: UIMessage[]): Set<string> =>
+export const waitingAskIds = (messages: Array<UIMessage>): Set<string> =>
   new Set(askParts(messages).flatMap((part) => (part.state === "input-available" ? [part.toolCallId] : [])))
 
-export const answersReady = (messages: UIMessage[], answered: ReadonlySet<string>): boolean => {
+export const answersReady = (messages: Array<UIMessage>, answered: ReadonlySet<string>): boolean => {
   const asks = askParts(messages)
 
   return (
@@ -74,7 +79,7 @@ export const answersReady = (messages: UIMessage[], answered: ReadonlySet<string
   )
 }
 
-export const reopenAsks = (messages: UIMessage[], ids: ReadonlySet<string>): UIMessage[] =>
+export const reopenAsks = (messages: Array<UIMessage>, ids: ReadonlySet<string>): Array<UIMessage> =>
   messages.map((message) => ({
     ...message,
     parts: message.parts.map((part): UIMessage["parts"][number] =>

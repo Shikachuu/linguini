@@ -1,5 +1,6 @@
 import { PlusIcon, XIcon } from "lucide-react"
-import { type Dispatch, type SetStateAction, type SubmitEvent, useState } from "react"
+import { useState } from "react"
+import type { Dispatch, SetStateAction, SubmitEvent } from "react"
 import type { Ingredient, RecipeData, RecipeOut } from "@/api/gen/model"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -38,7 +39,7 @@ export const RecipeForm = ({ recipe, pending, error, onSubmit }: RecipeFormProps
   const [title, setTitle] = useState(recipe?.title ?? "")
   const [servings, setServings] = useState(String(recipe?.servings ?? 2))
 
-  const [lines, setLines] = useState<Line[]>(() =>
+  const [lines, setLines] = useState<Array<Line>>(() =>
     recipe !== undefined && recipe.ingredients.length > 0 ? recipe.ingredients.map(toLine) : [toLine()],
   )
 
@@ -195,7 +196,13 @@ const IngredientRow = ({ line, index, removable, onChange, onRemove }: Ingredien
   )
 }
 
-const IngredientsFieldset = ({ lines, setLines }: { lines: Line[]; setLines: Dispatch<SetStateAction<Line[]>> }) => {
+const IngredientsFieldset = ({
+  lines,
+  setLines,
+}: {
+  lines: Array<Line>
+  setLines: Dispatch<SetStateAction<Array<Line>>>
+}) => {
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-1.5 text-sm font-medium">Ingredients</legend>

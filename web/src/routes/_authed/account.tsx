@@ -8,11 +8,12 @@ import { ThemePicker } from "@/components/theme-picker"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { errorMessage } from "@/lib/errors"
-import { clearSession, loginHref, type Provider } from "@/lib/session"
+import { clearSession, loginHref } from "@/lib/session"
+import type { Provider } from "@/lib/session"
 
 const PROVIDER_LABEL: Record<Provider, string> = { google: "Google", apple: "Apple" }
 
-const PROVIDERS = ["google", "apple"] as const satisfies readonly Provider[]
+const PROVIDERS = ["google", "apple"] as const satisfies ReadonlyArray<Provider>
 
 const DELETE_CONFIRMATION = "delete my account"
 

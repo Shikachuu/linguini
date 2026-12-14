@@ -156,7 +156,9 @@ const DeleteThreadDialog = ({ hid, thread, open, onOpenChange, active }: ThreadD
         forgetThreadChat(thread.id)
         await refresh()
 
-        if (active) await navigate({ to: "/h/$hid/chat", params: { hid } })
+        if (active) {
+          await navigate({ to: "/h/$hid/chat", params: { hid } })
+        }
       },
       onError: (error) => toast.error(errorMessage(error)),
     },

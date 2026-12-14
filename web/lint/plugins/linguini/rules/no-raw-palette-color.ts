@@ -24,7 +24,9 @@ export const noRawPaletteColorRule = defineRule({
     const check = (node: ESTree.Node, text: string) => {
       const match = RAW_COLOR.exec(text)
 
-      if (match !== null) context.report({ node, messageId: "noRawPaletteColor", data: { match: match[1] } })
+      if (match !== null) {
+        context.report({ node, messageId: "noRawPaletteColor", data: { match: match[1] } })
+      }
     }
 
     return {

@@ -1,4 +1,5 @@
-import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai"
+import { getToolName } from "ai"
+import type { DynamicToolUIPart, ToolUIPart } from "ai"
 import { CheckIcon, XIcon } from "lucide-react"
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from "@/components/ai-elements/tool"
 import { UndoButton } from "@/components/undo-button"

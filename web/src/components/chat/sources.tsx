@@ -3,8 +3,10 @@ import { ExternalLinkIcon } from "lucide-react"
 
 const hostOf = (url: string): string => new URL(url).hostname.replace(/^www\./u, "")
 
-export const Sources = ({ sources }: { sources: SourceUrlUIPart[] }) => {
-  if (sources.length === 0) return null
+export const Sources = ({ sources }: { sources: Array<SourceUrlUIPart> }) => {
+  if (sources.length === 0) {
+    return null
+  }
 
   return (
     <section aria-label="Sources" className="mt-1 grid gap-1.5 border-t pt-2 text-xs">

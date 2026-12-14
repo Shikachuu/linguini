@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, type SubmitEvent, useState } from "react"
+import { useState } from "react"
+import type { ReactNode, SubmitEvent } from "react"
 import { useAddItem, usePatchItem } from "@/api/gen/endpoints/inventory/inventory"
 import type { ItemOut } from "@/api/gen/model"
 import { Button } from "@/components/ui/button"
@@ -70,8 +71,11 @@ const ItemForm = ({ hid, item, onDone }: { hid: string; item?: ItemOut; onDone: 
       notes: notes.trim() || null,
     }
 
-    if (item) patch.mutate({ householdId: hid, itemId: item.id, data: fields })
-    else add.mutate({ householdId: hid, data: { name: name.trim(), ...fields } })
+    if (item) {
+      patch.mutate({ householdId: hid, itemId: item.id, data: fields })
+    } else {
+      add.mutate({ householdId: hid, data: { name: name.trim(), ...fields } })
+    }
   }
 
   return (

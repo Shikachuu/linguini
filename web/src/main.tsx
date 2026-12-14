@@ -9,7 +9,9 @@ const router = createAppRouter()
 
 const root = document.querySelector("#root")
 
-if (root === null) throw new Error("index.html has no #root element")
+if (root === null) {
+  throw new Error("index.html has no #root element")
+}
 
 createRoot(root).render(
   <StrictMode>

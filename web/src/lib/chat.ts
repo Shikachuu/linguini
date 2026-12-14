@@ -1,4 +1,5 @@
-import { isToolUIPart, validateUIMessages, type SourceUrlUIPart, type UIMessage } from "ai"
+import { isToolUIPart, validateUIMessages } from "ai"
+import type { SourceUrlUIPart, UIMessage } from "ai"
 import { z } from "zod"
 import { detailOf } from "@/api/fetcher"
 import type { ThreadDetail } from "@/api/gen/model"
@@ -46,11 +47,13 @@ type RequestPart =
   | { type: "text"; text: string }
   | { type: string; toolCallId: string; state: "output-available"; input: Record<string, never>; output: unknown }
 
-export const chatRequestBody = (id: string, messages: UIMessage[], answered: ReadonlySet<string> = new Set()) => {
+export const chatRequestBody = (id: string, messages: Array<UIMessage>, answered: ReadonlySet<string> = new Set()) => {
   const last = messages.at(-1)
 
-  const parts = (last?.parts ?? []).flatMap((part): RequestPart[] => {
-    if (part.type === "text" && last?.role === "user") return [{ type: "text", text: part.text }]
+  const parts = (last?.parts ?? []).flatMap((part): Array<RequestPart> => {
+    if (part.type === "text" && last?.role === "user") {
+      return [{ type: "text", text: part.text }]
+    }
 
     if (
       last?.role === "assistant" &&
@@ -71,8 +74,8 @@ export const chatRequestBody = (id: string, messages: UIMessage[], answered: Rea
   }
 }
 
-export const mergeAssistantMessages = (messages: UIMessage[]): UIMessage[] => {
-  const merged: UIMessage[] = []
+export const mergeAssistantMessages = (messages: Array<UIMessage>): Array<UIMessage> => {
+  const merged: Array<UIMessage> = []
 
   for (const message of messages) {
     const previous = merged.at(-1)
@@ -98,8 +101,10 @@ export const keyedParts = (message: UIMessage) => {
   }))
 }
 
-export const threadMessages = async (messages: ThreadDetail["messages"]): Promise<UIMessage[]> => {
-  if (messages.length === 0) return []
+export const threadMessages = async (messages: ThreadDetail["messages"]): Promise<Array<UIMessage>> => {
+  if (messages.length === 0) {
+    return []
+  }
 
   return mergeAssistantMessages(await validateUIMessages({ messages }))
 }
@@ -107,16 +112,21 @@ export const threadMessages = async (messages: ThreadDetail["messages"]): Promis
 export const formatElapsed = (ms: number): string => {
   const seconds = Math.max(0, Math.floor(ms / 1000))
 
-  if (seconds < 60) return `${seconds}s`
+  if (seconds < 60) {
+    return `${seconds}s`
+  }
 
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
 }
 
-export const sourcesOf = (message: UIMessage): SourceUrlUIPart[] => {
+export const sourcesOf = (message: UIMessage): Array<SourceUrlUIPart> => {
   const seen = new Set<string>()
 
   return message.parts.flatMap((part) => {
-    if (part.type !== "source-url" || seen.has(part.url) || !isWebUrl(part.url)) return []
+    if (part.type !== "source-url" || seen.has(part.url) || !isWebUrl(part.url)) {
+      return []
+    }
+
     seen.add(part.url)
 
     return [part]

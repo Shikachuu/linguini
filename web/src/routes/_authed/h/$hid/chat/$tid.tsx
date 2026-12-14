@@ -77,7 +77,9 @@ const Thread = () => {
 
 export const Route = createFileRoute("/_authed/h/$hid/chat/$tid")({
   beforeLoad: ({ params, preload }) => {
-    if (!preload) rememberThread(params.hid, params.tid)
+    if (!preload) {
+      rememberThread(params.hid, params.tid)
+    }
   },
   component: Thread,
 })

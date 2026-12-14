@@ -9,9 +9,12 @@ export const Route = createFileRoute("/_authed")({
 
     try {
       me = await loadMe(context.queryClient)
-    } catch (cause) {
-      if (isUnauthorized(cause)) redirect({ to: "/login", search: { return_to: location.href }, throw: true })
-      throw cause
+    } catch (error) {
+      if (isUnauthorized(error)) {
+        redirect({ to: "/login", search: { return_to: location.href }, throw: true })
+      }
+
+      throw error
     }
 
     return { me }

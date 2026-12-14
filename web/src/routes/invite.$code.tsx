@@ -1,4 +1,5 @@
-import { createFileRoute, Link, redirect, type ErrorComponentProps } from "@tanstack/react-router"
+import { createFileRoute, Link, redirect } from "@tanstack/react-router"
+import type { ErrorComponentProps } from "@tanstack/react-router"
 import { acceptInvite } from "@/api/gen/endpoints/households/households"
 import { Button } from "@/components/ui/button"
 import { errorMessage, isUnauthorized } from "@/lib/errors"
@@ -19,9 +20,12 @@ export const Route = createFileRoute("/invite/$code")({
   beforeLoad: async ({ context, params }) => {
     try {
       await loadMe(context.queryClient)
-    } catch (cause) {
-      if (isUnauthorized(cause)) redirect({ to: "/login", search: { invite: params.code }, throw: true })
-      throw cause
+    } catch (error) {
+      if (isUnauthorized(error)) {
+        redirect({ to: "/login", search: { invite: params.code }, throw: true })
+      }
+
+      throw error
     }
 
     const household = await acceptInvite(params.code)

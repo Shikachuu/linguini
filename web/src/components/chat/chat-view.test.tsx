@@ -13,7 +13,7 @@ import { server } from "@/test/server"
 
 const CHAT_URL = "*/api/households/h1/threads/:tid/chat"
 
-const sse = (...chunks: object[]): Response => {
+const sse = (...chunks: Array<object>): Response => {
   const body = [...chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`), "data: [DONE]\n\n"].join("")
 
   return new HttpResponse(body, {
@@ -51,7 +51,7 @@ const gate = () => {
   }
 }
 
-const view = (messages: UIMessage[] = [], loadedAt = 0) => (
+const view = (messages: Array<UIMessage> = [], loadedAt = 0) => (
   <ChatView hid="h1" tid="t1" initialMessages={messages} loadedAt={loadedAt} />
 )
 
@@ -144,7 +144,7 @@ describe("ChatView", () => {
   })
 
   it("ignores a blank message", async () => {
-    const sent: string[] = []
+    const sent: Array<string> = []
     server.use(
       http.post(CHAT_URL, async ({ request }) => {
         sent.push(await sentText(request))
@@ -176,7 +176,7 @@ describe("ChatView while a reply is running", () => {
 
   it("queues a message sent during a reply and sends it once the reply finishes", async () => {
     const release = gate()
-    const sent: string[] = []
+    const sent: Array<string> = []
     server.use(
       http.post(
         CHAT_URL,
@@ -209,7 +209,7 @@ describe("ChatView while a reply is running", () => {
 
   it("never sends a queued message that was removed", async () => {
     const release = gate()
-    const sent: string[] = []
+    const sent: Array<string> = []
     server.use(
       http.post(CHAT_URL, async ({ request }) => {
         sent.push(await sentText(request))
@@ -247,7 +247,7 @@ describe("ChatView while a reply is running", () => {
 describe("ChatView when a reply fails", () => {
   it("puts queued messages back into the input instead of sending them", async () => {
     const release = gate()
-    const sent: string[] = []
+    const sent: Array<string> = []
     server.use(
       http.post(CHAT_URL, async ({ request }) => {
         sent.push(await sentText(request))
@@ -310,7 +310,7 @@ describe("ChatView across visits", () => {
   })
 })
 
-const rerenderWith = (rendered: ReturnType<typeof renderWithClient>, messages: UIMessage[], loadedAt: number) => {
+const rerenderWith = (rendered: ReturnType<typeof renderWithClient>, messages: Array<UIMessage>, loadedAt: number) => {
   rendered.rerender(<QueryClientProvider client={rendered.queryClient}>{view(messages, loadedAt)}</QueryClientProvider>)
 }
 

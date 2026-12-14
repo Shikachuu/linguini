@@ -3,7 +3,8 @@ import { waitFor } from "@testing-library/react"
 import { http, HttpResponse } from "msw"
 import { afterEach, describe, expect, it } from "vite-plus/test"
 import { server } from "@/test/server"
-import { forgetAllThreadChats, forgetHouseholdChats, threadChat, type ThreadChat } from "./thread-chat"
+import { forgetAllThreadChats, forgetHouseholdChats, threadChat } from "./thread-chat"
+import type { ThreadChat } from "./thread-chat"
 
 const CHAT_URL = "*/api/households/h1/threads/:tid/chat"
 

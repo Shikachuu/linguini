@@ -15,7 +15,7 @@ export const rememberHousehold = (id: string): void => {
   localStorage.setItem(LAST_HOUSEHOLD, id)
 }
 
-export const pickHousehold = (households: HouseholdRef[]): string | undefined => {
+export const pickHousehold = (households: Array<HouseholdRef>): string | undefined => {
   const last = localStorage.getItem(LAST_HOUSEHOLD)
 
   return households.find((h) => h.id === last)?.id ?? households[0]?.id
@@ -40,38 +40,51 @@ export const subscribeRememberedThread = (listener: () => void) => {
 export const rememberThread = (householdId: string, threadId: string): void => {
   localStorage.setItem(lastThreadKey(householdId), threadId)
 
-  for (const listener of threadListeners) listener()
+  for (const listener of threadListeners) {
+    listener()
+  }
 }
 
 export const forgetRememberedThreads = (): void => {
   const keys = Object.keys(localStorage).filter((key) => key.startsWith(LAST_THREAD))
 
-  for (const key of keys) localStorage.removeItem(key)
+  for (const key of keys) {
+    localStorage.removeItem(key)
+  }
 
-  for (const listener of threadListeners) listener()
+  for (const listener of threadListeners) {
+    listener()
+  }
 }
 
 export const forgetHousehold = (householdId: string): void => {
   forgetHouseholdChats(householdId)
   localStorage.removeItem(lastThreadKey(householdId))
 
-  for (const listener of threadListeners) listener()
+  for (const listener of threadListeners) {
+    listener()
+  }
 }
 
 export const rememberedThread = (householdId: string): string | null => {
   return localStorage.getItem(lastThreadKey(householdId))
 }
 
-export const pickThread = (last: string | null, threads: ThreadOut[]): string | undefined => {
+export const pickThread = (last: string | null, threads: Array<ThreadOut>): string | undefined => {
   return threads.find((t) => t.id === last)?.id ?? threads[0]?.id
 }
 
 export const loginHref = (provider: Provider, params: { return_to?: string; invite?: string } = {}): string => {
   const query = new URLSearchParams()
 
-  if (params.return_to !== undefined) query.set("return_to", params.return_to)
+  if (params.return_to !== undefined) {
+    query.set("return_to", params.return_to)
+  }
 
-  if (params.invite !== undefined) query.set("invite", params.invite)
+  if (params.invite !== undefined) {
+    query.set("invite", params.invite)
+  }
+
   const suffix = query.size > 0 ? `?${query}` : ""
 
   return `/api/auth/${provider}/start${suffix}`

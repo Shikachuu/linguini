@@ -28,9 +28,14 @@ const RecipeView = () => {
     },
   })
 
-  if (recipe.isPending) return <Skeleton className="m-4 h-40" />
+  if (recipe.isPending) {
+    return <Skeleton className="m-4 h-40" />
+  }
 
-  if (recipe.isError) return <p className="p-4 text-sm text-destructive">{errorMessage(recipe.error)}</p>
+  if (recipe.isError) {
+    return <p className="p-4 text-sm text-destructive">{errorMessage(recipe.error)}</p>
+  }
+
   const r = recipe.data
 
   return (

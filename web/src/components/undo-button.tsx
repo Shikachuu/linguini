@@ -15,7 +15,9 @@ export const UndoButton = ({ hid, eventId }: { hid: string; eventId: string }) =
     },
   })
 
-  if (undo.isSuccess) return <span className="text-xs text-muted-foreground">Undone</span>
+  if (undo.isSuccess) {
+    return <span className="text-xs text-muted-foreground">Undone</span>
+  }
 
   return (
     <Button
