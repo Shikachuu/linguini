@@ -109,6 +109,7 @@ async def remove_member(session: AsyncSession, household_id: uuid.UUID, user_id:
 
 async def delete_household(session: AsyncSession, household_id: uuid.UUID) -> None:
     """Delete a household and everything that belongs to it."""
+    from linguini.memory.service import delete_household_memories
     from linguini.models import (
         InventoryEvent,
         InventoryItem,
@@ -119,6 +120,7 @@ async def delete_household(session: AsyncSession, household_id: uuid.UUID) -> No
         Thread,
     )
 
+    await delete_household_memories(session, household_id)
     threads = (await session.execute(select(Thread.id).where(Thread.household_id == household_id))).scalars().all()
     for model, column in (
         (InventoryEvent, InventoryEvent.household_id),

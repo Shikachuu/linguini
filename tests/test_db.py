@@ -1,17 +1,22 @@
+import json
+import sqlite3
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import event
+from sqlalchemy import create_engine, event
 from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 from starlette.types import Message, Receive, Scope, Send
 
-from linguini.db import Database, WriteSession, run_migrations
+from linguini.db import MIGRATIONS_DIR, Database, WriteSession, run_migrations
 from linguini.models import Household
 
 pytestmark = pytest.mark.anyio
@@ -94,3 +99,29 @@ async def test_write_session_commits_before_the_response_starts(db: Database) ->
     async with httpx.AsyncClient(transport=httpx.ASGITransport(asgi), base_url="http://test") as client:
         assert (await client.post("/households")).status_code == 200
     assert seen == [1]
+
+
+def test_memory_migration_maps_recipe_allergens_to_codes(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    engine = create_engine(f"sqlite:///{path}")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as connection:
+        cfg.attributes["connection"] = connection
+        command.upgrade(cfg, "0003")
+    household = uuid.uuid7().hex
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO households (id, name, created_at) VALUES (?, 'H', datetime('now'))", (household,))
+        conn.execute(
+            "INSERT INTO recipes (id, household_id, title, servings, ingredients, steps, allergens, source, "
+            "created_at, updated_at) VALUES (?, ?, 'Pancakes', 2, '[]', '[]', ?, 'manual', datetime('now'), "
+            "datetime('now'))",
+            (uuid.uuid7().hex, household, json.dumps(["milk", "tojás", "kiwi"])),
+        )
+    engine.dispose()
+    run_migrations(path)
+    with sqlite3.connect(path) as conn:
+        allergens, version = conn.execute(
+            "SELECT recipes.allergens, households.memory_version FROM recipes JOIN households"
+        ).fetchone()
+    assert json.loads(allergens) == ["dairy", "egg", "kiwi"] and version == 0

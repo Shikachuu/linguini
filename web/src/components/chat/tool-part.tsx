@@ -1,6 +1,7 @@
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai"
 import { CheckIcon, XIcon } from "lucide-react"
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from "@/components/ai-elements/tool"
+import { MemoryUndoButton } from "@/components/memory-undo-button"
 import { UndoButton } from "@/components/undo-button"
 import { changeLines, toolTitle } from "@/lib/chat"
 
@@ -26,6 +27,9 @@ export const ToolPart = ({ hid, part }: { hid: string; part: ToolUIPart | Dynami
               )}
               <span className="min-w-0 flex-1">{line.message}</span>
               {line.event_id !== null && <UndoButton hid={hid} eventId={line.event_id} />}
+              {line.memory_id !== null && line.action !== null && line.action !== "update" && (
+                <MemoryUndoButton hid={hid} memoryId={line.memory_id} action={line.action} />
+              )}
             </li>
           ))}
         </ul>

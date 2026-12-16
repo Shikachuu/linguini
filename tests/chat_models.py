@@ -134,7 +134,19 @@ class Scripted:
             yield "Done: "
             yield str(returns[0].content)[:80]
             return
-        if prompt.startswith("add "):
+        if prompt.startswith("remember "):
+            yield call("write_memory", {"content": prompt[9:]}, "call-remember")
+        elif prompt.startswith("rewrite "):
+            old, _, new = prompt[8:].partition(" => ")
+            yield call("write_memory", {"old_text": old, "content": new}, "call-rewrite")
+        elif prompt.startswith(("forget ", "forget? ")):
+            kind, person, value = prompt.split(" ", 1)[1].split("|")
+            entry = {"kind": kind, "person": person or None, "value": value}
+            confirmed = prompt.startswith("forget ")
+            yield call("forget_restriction", {"entries": [entry], "user_confirmed": confirmed}, "call-forget")
+        elif prompt == "tools":
+            yield " ".join(sorted(t.name for t in info.function_tools))
+        elif prompt.startswith("add "):
             yield call("add_items", amount(prompt[4:]), "call-add")
         elif prompt.startswith("stringly add "):
             yield call("add_items", {"items": json.dumps(amount(prompt[13:])["items"])}, "call-add-str")

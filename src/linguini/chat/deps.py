@@ -31,8 +31,8 @@ class GuardState:
     cut_index: int | None = None
 
 
-def _name(text: str) -> str:
-    return " ".join(text.replace("«", "").replace("»", "").split())[:80]
+def _name(text: str, limit: int = 80) -> str:
+    return " ".join(text.replace("«", "").replace("»", "").split())[:limit]
 
 
 @dataclass(slots=True)
@@ -56,6 +56,8 @@ class AgentDeps:
     web: WebClient | None = None
     web_found: set[str] = field(default_factory=set)
     extra_notes: list[str] = field(default_factory=list)
+    profile: str = ""
+    profile_questions: list[str] = field(default_factory=list)
     undid_previous_turn: bool = False
     resume: bool = False
     answer_text: str = ""
@@ -77,5 +79,7 @@ class AgentDeps:
             inventory_snapshot=self.inventory_snapshot,
             kifli_broken=self.kifli_broken,
             kifli_missing=self.kifli is None and self.kifli_server is None,
+            profile=self.profile,
+            profile_questions=[_name(q, 300) for q in self.profile_questions],
             notes=self.extra_notes,
         )

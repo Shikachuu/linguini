@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
-from chat_models import Scripted
+from chat_models import Scripted, sse_events
 from fastapi.testclient import TestClient
 from helpers import CSRF_HEADERS, chat, login_google
 from pydantic_ai.models.test import TestModel
@@ -234,3 +234,26 @@ def test_agent_recipe_tool_retries(client: TestClient, home: str, thread: str, s
     assert quantities(client, home)["rizs"] == (1, "kg")
     assert client.get(f"/api/households/{home}/events").json()[0]["cause"] == "manual"
     assert chat(client, home, thread, f"recipe {recipe['id']}").count("Bolognese") >= 1
+
+
+def test_recipes_flag_allergens_from_the_household_profile(client: TestClient, home: str, thread: str) -> None:
+    for body in (
+        {"kind": "intolerance", "person": "Anna", "value": "laktóz"},
+        {"kind": "allergy", "person": None, "value": "zeller"},
+        {"kind": "allergy", "person": "Béla", "value": "tej"},
+        {"kind": "like", "person": "Anna", "value": "celery soup"},
+    ):
+        assert client.post(f"/api/households/{home}/memories", json=body, headers=CSRF_HEADERS).status_code == 201
+    recipe = save(client, home)
+    expected = [{"allergen": "celery", "people": ["everyone"]}, {"allergen": "dairy", "people": ["Béla", "Anna"]}]
+    assert recipe["conflicts"] == expected
+    assert client.get(f"/api/households/{home}/recipes/{recipe['id']}").json()["conflicts"] == expected
+    assert client.get(f"/api/households/{home}/recipes").json()[0]["conflicts"] == expected
+    body = chat(client, home, thread, f"recipe {recipe['id']}")
+    tool = next(e for e in sse_events(body) if e["type"] == "tool-output-available")
+    assert tool["output"]["conflicts"] == expected
+
+
+def test_recipe_allergens_are_mapped_to_codes(client: TestClient, home: str) -> None:
+    recipe = save(client, home, allergens=["Wheat", "TEJ", "kiwi", "milk and eggs"])
+    assert recipe["allergens"] == ["dairy", "egg", "gluten", "kiwi"] and recipe["conflicts"] == []

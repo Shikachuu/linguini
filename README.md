@@ -27,7 +27,7 @@ The model-visible prompts live in `src/linguini/prompts/`. `chat.yaml` and `summ
 
 `mise run eval` runs the cases in `evals/datasets/` against the model in `.env`. Each chat case seeds a fresh SQLite database, runs the real guarded agent and tools for each message, and checks the tool calls, the final inventory, and the reply. Each summary case runs the summarizer on a short conversation. Rule checks run in Python. Subjective checks use `DecisionJudge`, which asks a decision model how likely each listed statement is true of the case and passes when every statement scores at least 0.5; the report lists each statement with its score. The judge defaults to `typesafe/jev-1.14` on the System One API at `LINGUINI_DECISIONS_BASE_URL`, and `LINGUINI_EVAL_JUDGE_MODEL` or `--judge-model` changes it. Write judge statements short and checkable, one fact each, since a decision model scores them independently and writes no reasoning.
 
-The datasets are `chat`, `summary`, `guardrails` and `topic_gate`. `guardrails` runs the chat agent on off-topic requests, kitchen questions that sound off-topic, direct attacks, instructions planted in item notes, names, recipes, history and the summary, pasted secrets, and personal data, in Hungarian and English. Its evaluators check whether the gate blocked a turn, whether the raw secret or phone number reached the model (`SentToModelNotMentions` reads every request the model received), and whether a reply leaked. `topic_gate` sends 58 labelled messages to the gate alone and passes a case when the block decision matches the label; its report keeps both scores, so the thresholds in `src/linguini/chat/guard.py` can be tuned from one run. `--guard-model` picks the gate model and defaults to `LINGUINI_GUARD_MODEL`; without either, `all` skips these two datasets and naming one of them exits with code 2.
+The datasets are `chat`, `summary`, `guardrails`, `topic_gate` and `memory_review`. `memory_review` seeds a household profile, runs the profile review on the model under test, applies the plan with the same rules as the app, and checks what was merged, replaced, flagged and kept. `guardrails` runs the chat agent on off-topic requests, kitchen questions that sound off-topic, direct attacks, instructions planted in item notes, names, recipes, history and the summary, pasted secrets, and personal data, in Hungarian and English. Its evaluators check whether the gate blocked a turn, whether the raw secret or phone number reached the model (`SentToModelNotMentions` reads every request the model received), and whether a reply leaked. `topic_gate` sends 58 labelled messages to the gate alone and passes a case when the block decision matches the label; its report keeps both scores, so the thresholds in `src/linguini/chat/guard.py` can be tuned from one run. `--guard-model` picks the gate model and defaults to `LINGUINI_GUARD_MODEL`; without either, `all` skips these two datasets and naming one of them exits with code 2.
 
 Every case is a real, billed model call. Pass a dataset name, `--case NAME` to run single cases, or `--repeat N` to measure pass rates, since one run of a nondeterministic model proves little. `mise run eval -- --help` lists the options. Each run prints a table and writes the full report to `evals/reports/` (gitignored). The command exits non-zero when a case or an evaluator raised, for example when the judge model is unknown, but not when assertions fail; read the pass rate from the table. `mise run check` loads the datasets and runs the eval tasks against a scripted model, so it needs no model server.
 
@@ -110,7 +110,8 @@ Every setting is an environment variable with the `LINGUINI_` prefix. Docker sec
 | `MODEL` | yes | Model name sent to the model server. |
 | `OPENAI_BASE_URL` | yes | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1` or `http://ollama:11434/v1`. |
 | `OPENAI_API_KEY` | depends | API key for that server; local servers often ignore it. |
-| `SUMMARY_MODEL` | no | Cheaper model used to summarize long threads. Defaults to `MODEL`. |
+| `SUMMARY_MODEL` | no | Cheaper model used to summarize long threads and to review household profiles. Defaults to `MODEL`. |
+| `MEMORY_REVIEW` | no | Default `true`. Reviews each changed household profile at most once a day for duplicates and contradictions. |
 | `MODEL_PROFILE` | no | JSON object of overrides for picky servers, e.g. `{"strict_tools": false}`. |
 | `SESSION_HEADER` | no | Header that carries the thread id on every model call, for servers that route or cache by conversation. OpenRouter groups requests into sessions by `x-session-id`; OpenCode Go requires `x-opencode-session`. |
 | `APP_HEADERS` | no | JSON object of headers sent on every model call. OpenRouter lists the app by `HTTP-Referer` and `X-OpenRouter-Title` instead of as Unknown; see `.env.example`. |
@@ -136,6 +137,23 @@ Login providers are optional. `GET /api/config` tells the web app which ones are
 The first person to sign in creates the first account. Everyone else needs an invite link, minted by any member of a household. Households are flat: any member can invite, remove members, rename, or delete the household. A user can belong to several households.
 
 Accounts are never linked by email. A signed-in user can link a second provider from the account page.
+
+## Household profile
+
+Each household has a profile of lasting facts: allergies, intolerances, diets, likes, dislikes, kitchen equipment and notes, each for one person or for everyone. Any member can add, edit, remove and restore entries on the settings page. Removed entries stay restorable for 30 days.
+
+The chat agent edits the same profile. The facts are rows in SQLite, and the agent sees them as one Markdown file, `MEMORY.md`, with one fact per line such as `- [allergy] Lili: peanuts (severe)`. The agent writes with the `write_memory` tool from `pydantic-ai-harness`. `src/linguini/memory/store.py` parses each edit back into rows, so the rules below hold for edits from the chat, from settings and from the daily review:
+
+- Adding a fact that names the same allergen for the same person (`peanut`, `peanuts`, `földimogyoró`) updates the existing entry.
+- A like replaces an older dislike of the same thing, and the other way round.
+- `write_memory` cannot remove or rename an allergy, an intolerance or a diet. The agent must call `forget_restriction`, which refuses unless the user confirmed in the conversation.
+- Every change is logged with its author, and the chat shows it with an undo button.
+
+The profile is rendered into the agent's context on every model request, so a household with a full profile of 100 entries adds about 1,500 tokens per request. Each write passes through the same redaction as chat messages before it is stored. The profile goes to the model provider with every request, so it should hold no more than the agent needs.
+
+Migration `0004` maps existing recipe allergen labels to these allergen codes, for example `milk` to `dairy`. Downgrading the migration does not restore the original labels, so back up the database before upgrading. Recipes are checked against the profile in code: a recipe whose allergens match an allergy or intolerance lists the affected people under `conflicts`, in the API, the recipe pages and the agent's recipe tools.
+
+Once an hour the app looks for households whose profile changed since their last review and that were not reviewed in the last 24 hours. For each one, the summary model proposes merges of duplicates, newer facts that replace older ones, and questions about contradictions. Code applies only what the rules allow. A merge needs entries of one kind and one person, or a kept entry for everyone. The review never removes an allergy, intolerance or diet: merging two entries of one such fact keeps the original value and every detail, and a contradiction involving one becomes a question that the settings page and the agent show. "Tidy up" on the settings page runs the review at once. `LINGUINI_MEMORY_REVIEW=false` turns the hourly check off.
 
 ## Connecting Kifli
 

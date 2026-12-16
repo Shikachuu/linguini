@@ -165,3 +165,23 @@ def test_pages_the_reply_used_are_listed_as_sources(page: Page, home: str) -> No
     expect(link).to_have_attribute("target", "_blank")
     page.reload()
     expect(page.get_by_role("region", name="Sources").get_by_role("link")).to_have_count(1)
+
+
+def test_a_fact_saved_in_chat_shows_in_settings_and_can_be_undone(page: Page, home: str, server_url: str) -> None:
+    open_new_chat(page)
+    send(page, "remember - [allergy] Lili: peanuts (severe)")
+    changes = page.get_by_role("list", name="Updated the household profile")
+    expect(changes.get_by_text("Saved: Lili - peanuts (allergy)", exact=True)).to_be_visible()
+
+    page.goto(f"{server_url}/h/{home}/settings")
+    safety = page.get_by_role("region", name="Allergies, intolerances and diets")
+    expect(safety.get_by_text("peanuts", exact=True)).to_be_visible()
+    expect(safety.get_by_role("link", name="from chat")).to_be_visible()
+
+    page.go_back()
+    page.get_by_role("list", name="Updated the household profile").get_by_role("button", name="Undo").click()
+    expect(page.get_by_text("Undone")).to_be_visible()
+    page.goto(f"{server_url}/h/{home}/settings")
+    expect(page.get_by_text("Nothing saved yet.")).to_be_visible()
+    page.get_by_role("button", name="Recently removed (1)").click()
+    expect(page.get_by_text(re.compile(r"Lili: peanuts"))).to_be_visible()

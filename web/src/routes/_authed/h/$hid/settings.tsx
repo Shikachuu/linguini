@@ -16,6 +16,7 @@ import {
 import { PageHeader } from "@/components/app-shell"
 import { Confirm } from "@/components/confirm"
 import { KifliCard } from "@/components/settings/kifli-card"
+import { MemoryCard } from "@/components/settings/memory-card"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -32,6 +33,7 @@ const Settings = () => {
       <div className="grid gap-4 px-4">
         <HouseholdCard hid={hid} />
         <MembersCard hid={hid} />
+        <MemoryCard hid={hid} />
         <KifliCard hid={hid} />
       </div>
     </div>

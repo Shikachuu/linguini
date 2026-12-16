@@ -13,6 +13,7 @@ from sqlmodel import col, select
 from linguini.db import utcnow
 from linguini.inventory import service as inventory
 from linguini.inventory.units import Unit, normalize_name, parse_unit
+from linguini.memory.allergens import canonical_allergens
 from linguini.models import Recipe, RecipeSource
 
 
@@ -54,7 +55,7 @@ class RecipeData(BaseModel):
         recipe.servings = self.servings
         recipe.ingredients = [i.model_dump() for i in self.ingredients]
         recipe.steps = [s.strip()[:1000] for s in self.steps if s.strip()]
-        recipe.allergens = sorted({a.strip().lower()[:40] for a in self.allergens if a.strip()})
+        recipe.allergens = canonical_allergens(self.allergens)
 
     def _apply_source(self, recipe: Recipe) -> None:
         title = " ".join((self.source_title or "").split())

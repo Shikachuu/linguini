@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { ArrowLeftIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { useDeleteRecipe, useGetRecipe } from "@/api/gen/endpoints/recipes/recipes"
+import type { AllergenConflict } from "@/api/gen/model"
 import { PageHeader } from "@/components/app-shell"
 import { Confirm } from "@/components/confirm"
 import { CookDialog } from "@/components/recipes/cook-dialog"
@@ -12,6 +13,20 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { errorMessage } from "@/lib/errors"
 import { formatQuantity } from "@/lib/format"
 import { invalidateRecipes, keyedSteps } from "@/lib/recipes"
+
+const AllergenConflicts = ({ conflicts }: { conflicts: AllergenConflict[] }) => {
+  if (conflicts.length === 0) return null
+
+  return (
+    <ul role="alert" className="grid gap-1 rounded-md border border-destructive/40 p-3 text-sm text-destructive">
+      {conflicts.map((c) => (
+        <li key={c.allergen}>
+          Contains {c.allergen}: {c.people.join(", ")} must avoid it.
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 const RecipeView = () => {
   const { hid, rid } = Route.useParams()
@@ -77,6 +92,7 @@ const RecipeView = () => {
             </Badge>
           ))}
         </div>
+        <AllergenConflicts conflicts={r.conflicts} />
         <SourceLink url={r.source_url} title={r.source_title} />
         <section>
           <h2 className="mb-2 font-medium">Ingredients</h2>

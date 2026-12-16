@@ -11,7 +11,17 @@ const changeLine = z.object({
     .string()
     .nullish()
     .transform((id) => id ?? null),
+  memory_id: z
+    .string()
+    .nullish()
+    .transform((id) => id ?? null),
+  action: z
+    .enum(["add", "update", "remove", "restore"])
+    .nullish()
+    .transform((action) => action ?? null),
 })
+
+export type ChangeLine = z.infer<typeof changeLine>
 
 export const changeLines = z
   .union([
@@ -36,6 +46,9 @@ const TOOL_TITLES = new Map([
   ["cook_recipe", "Cooked a recipe"],
   ["recipe_search", "Searched the web"],
   ["fetch_page", "Read a web page"],
+  ["write_memory", "Updated the household profile"],
+  ["read_memory", "Read the household profile"],
+  ["forget_restriction", "Removed from the household profile"],
 ])
 
 export const toolTitle = (name: string): string => {

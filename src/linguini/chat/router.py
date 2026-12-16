@@ -35,6 +35,7 @@ from linguini.households import service as households
 from linguini.households.router import MemberHousehold
 from linguini.inventory import service as inventory
 from linguini.kifli import oauth as kifli
+from linguini.memory import service as memory
 from linguini.models import InventoryEvent, Run, RunStatus, Thread
 
 router = APIRouter(prefix="/api/households/{household_id}", tags=["chat"])
@@ -233,6 +234,7 @@ async def chat(
             model_history = await history.model_history(session, thread)
             members = [u.display_name for u, _ in await households.members(session, household.id)]
             items = await inventory.list_items(session, household.id)
+            questions = [r.question for r in await memory.open_reviews(session, household.id)]
         pending = ask.pending_asks(model_history)
         deferred: DeferredToolResults | None = None
         answer_text = ""
@@ -277,6 +279,7 @@ async def chat(
             resume=prompt is None,
             answer_text=answer_text,
             extra_notes=_notes(live, request.app.state.web is not None),
+            profile_questions=questions,
         )
         adapter = VercelAIAdapter(agent, run_input, accept=request.headers.get("accept"), sdk_version=AI_SDK_VERSION)
         bookkeeper = _RunBookkeeper(

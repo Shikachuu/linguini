@@ -77,6 +77,46 @@ class RecipeSource(StrEnum):
     MANUAL = "manual"
 
 
+class MemoryKind(StrEnum):
+    """What kind of lasting fact a household memory records."""
+
+    ALLERGY = "allergy"
+    INTOLERANCE = "intolerance"
+    DIET = "diet"
+    LIKE = "like"
+    DISLIKE = "dislike"
+    EQUIPMENT = "equipment"
+    NOTE = "note"
+
+
+SAFETY_KINDS = frozenset({MemoryKind.ALLERGY, MemoryKind.INTOLERANCE, MemoryKind.DIET})
+
+
+class MemorySource(StrEnum):
+    """Who wrote a memory change."""
+
+    MANUAL = "manual"
+    CHAT = "chat"
+    JOB = "job"
+
+
+class MemoryRemoval(StrEnum):
+    """Why a memory was removed."""
+
+    USER = "user"
+    MERGED = "merged"
+    SUPERSEDED = "superseded"
+
+
+class MemoryAction(StrEnum):
+    """What one memory change did."""
+
+    ADD = "add"
+    UPDATE = "update"
+    REMOVE = "remove"
+    RESTORE = "restore"
+
+
 class RunStatus(StrEnum):
     """Lifecycle of an agent run."""
 
@@ -159,6 +199,9 @@ class Household(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=_uuid, primary_key=True)
     name: str
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    memory_version: int = 0
+    memories_checked_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    memories_attempted_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
 
 
 class Membership(SQLModel, table=True):
@@ -317,3 +360,72 @@ class Run(SQLModel, table=True):
     usage: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
     finished_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+
+
+class HouseholdMemory(SQLModel, table=True):
+    """One lasting fact about a household, such as an allergy or a liked dish."""
+
+    __tablename__ = "household_memories"
+    __table_args__ = (UniqueConstraint("household_id", "kind", "person_normalized", "value_normalized"),)
+
+    id: uuid.UUID = Field(default_factory=_uuid, primary_key=True)
+    household_id: uuid.UUID = Field(foreign_key="households.id", index=True)
+    kind: MemoryKind = Field(sa_type=_enum(MemoryKind))
+    person: str | None = None
+    person_normalized: str = ""
+    value: str
+    value_normalized: str
+    allergen: str | None = None
+    detail: str | None = None
+    source: MemorySource = Field(sa_type=_enum(MemorySource))
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    updated_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    deleted_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    deleted_reason: MemoryRemoval | None = Field(default=None, sa_type=_enum(MemoryRemoval))
+    superseded_by: uuid.UUID | None = None
+
+
+class MemoryChange(SQLModel, table=True):
+    """Audit row for every memory change; the unit of undo."""
+
+    __tablename__ = "memory_changes"
+
+    id: uuid.UUID = Field(default_factory=_uuid, primary_key=True)
+    household_id: uuid.UUID = Field(foreign_key="households.id", index=True)
+    version: int
+    memory_id: uuid.UUID = Field(index=True)
+    action: MemoryAction = Field(sa_type=_enum(MemoryAction))
+    reason: MemoryRemoval | None = Field(default=None, sa_type=_enum(MemoryRemoval))
+    source: MemorySource = Field(sa_type=_enum(MemorySource))
+    actor_user_id: uuid.UUID | None = Field(default=None, foreign_key="users.id")
+    thread_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+    tool_call_id: str | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+
+
+class MemoryOperationReceipt(SQLModel, table=True):
+    """Receipt of one idempotent memory-file write, so a retried tool call never applies twice."""
+
+    __tablename__ = "memory_operations"
+
+    operation_id: str = Field(primary_key=True)
+    household_id: uuid.UUID = Field(foreign_key="households.id", index=True)
+    fingerprint: str
+    version: int
+    existed: bool
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+
+
+class MemoryReview(SQLModel, table=True):
+    """A contradiction between memories that only a person can settle."""
+
+    __tablename__ = "memory_reviews"
+
+    id: uuid.UUID = Field(default_factory=_uuid, primary_key=True)
+    household_id: uuid.UUID = Field(foreign_key="households.id", index=True)
+    memory_ids: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    question: str
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    resolved_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    resolved_by: uuid.UUID | None = Field(default=None, foreign_key="users.id")
