@@ -9,7 +9,8 @@ import {
   SettingsIcon,
   UserIcon,
 } from "lucide-react"
-import { useSyncExternalStore, type ReactNode } from "react"
+import { useSyncExternalStore } from "react"
+import type { ReactNode } from "react"
 import { useMe } from "@/api/gen/endpoints/auth/auth"
 import { useListThreads } from "@/api/gen/endpoints/chat/chat"
 import { LogoMark } from "@/components/logo"

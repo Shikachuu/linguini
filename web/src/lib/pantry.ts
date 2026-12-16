@@ -21,14 +21,20 @@ export const invalidatePantry = async (queryClient: QueryClient, hid: string): P
 export type Freshness = { tone: "bad" | "warn"; label: string } | null
 
 export const freshness = (item: ItemOut, now: Date = new Date()): Freshness => {
-  if (item.quantity <= 0) return null
+  if (item.quantity <= 0) {
+    return null
+  }
 
   if (item.expires_at !== null) {
     const daysLeft = -daysSince(item.expires_at, now)
 
-    if (daysLeft < 0) return { tone: "bad", label: `expired ${-daysLeft}d ago` }
+    if (daysLeft < 0) {
+      return { tone: "bad", label: `expired ${-daysLeft}d ago` }
+    }
 
-    if (daysLeft <= EXPIRY_WINDOW_DAYS) return { tone: "warn", label: `expires in ${daysLeft}d` }
+    if (daysLeft <= EXPIRY_WINDOW_DAYS) {
+      return { tone: "warn", label: `expires in ${daysLeft}d` }
+    }
 
     return null
   }
@@ -36,7 +42,9 @@ export const freshness = (item: ItemOut, now: Date = new Date()): Freshness => {
   if (item.last_purchased_at !== null) {
     const age = daysSince(item.last_purchased_at, now)
 
-    if (age >= OLD_PURCHASE_DAYS) return { tone: "warn", label: `bought ${age}d ago` }
+    if (age >= OLD_PURCHASE_DAYS) {
+      return { tone: "warn", label: `bought ${age}d ago` }
+    }
   }
 
   return null

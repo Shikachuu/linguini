@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button"
 export const SourceLink = ({ url, title }: { url: string | null; title: string | null }) => {
   const host = url !== null && URL.canParse(url) ? new URL(url).hostname : null
 
-  if (url === null || host === undefined || host === null) return null
+  if (url === null || host === undefined || host === null) {
+    return null
+  }
 
   return (
     <p className="text-sm text-muted-foreground">

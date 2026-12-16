@@ -8,7 +8,7 @@ export const invalidateRecipes = async (queryClient: QueryClient, hid: string, r
   ])
 }
 
-export const keyedSteps = (steps: string[]): { key: string; step: string }[] => {
+export const keyedSteps = (steps: Array<string>): Array<{ key: string; step: string }> => {
   const seen = new Map<string, number>()
 
   return steps.map((step) => {

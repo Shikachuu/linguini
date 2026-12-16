@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { type SubmitEvent, useState } from "react"
+import { useState } from "react"
+import type { SubmitEvent } from "react"
 import { ApiError } from "@/api/fetcher"
 import {
   getConnectionStatusQueryKey,
@@ -21,11 +22,17 @@ import { formatDate } from "@/lib/format"
 
 const callbackErrorMessage = (cause: unknown): string => {
   if (cause instanceof ApiError) {
-    if (cause.status === 400) return "That address is not a valid or current sign-in result. Start again with Connect."
+    if (cause.status === 400) {
+      return "That address is not a valid or current sign-in result. Start again with Connect."
+    }
 
-    if (cause.status === 401) return "Kifli rejected the sign-in. Start again with Connect."
+    if (cause.status === 401) {
+      return "Kifli rejected the sign-in. Start again with Connect."
+    }
 
-    if (cause.status === 502) return "Kifli could not be reached. Try pasting the address again in a moment."
+    if (cause.status === 502) {
+      return "Kifli could not be reached. Try pasting the address again in a moment."
+    }
   }
 
   return errorMessage(cause)
@@ -38,9 +45,13 @@ const useRefreshStatus = (hid: string) => {
 }
 
 const StatusBadge = ({ connection }: { connection: ConnectionOut }) => {
-  if (connection.broken === true) return <Badge variant="destructive">Needs reconnecting</Badge>
+  if (connection.broken === true) {
+    return <Badge variant="destructive">Needs reconnecting</Badge>
+  }
 
-  if (connection.connected) return <Badge variant="secondary">Connected</Badge>
+  if (connection.connected) {
+    return <Badge variant="secondary">Connected</Badge>
+  }
 
   return null
 }
@@ -49,7 +60,9 @@ const ConnectionSummary = ({ connection }: { connection: ConnectionOut }) => {
   const connectedAt = connection.connected_at ?? null
   const expiresAt = connection.expires_at ?? null
 
-  if (!connection.connected || connectedAt === null) return null
+  if (!connection.connected || connectedAt === null) {
+    return null
+  }
 
   return (
     <p className="text-sm text-muted-foreground">

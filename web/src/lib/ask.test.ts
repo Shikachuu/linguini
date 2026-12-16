@@ -25,7 +25,7 @@ const answered = (id: string): Part => ({
 
 const text = (value: string): Part => ({ type: "text", text: value, state: "done" })
 
-const thread = (...parts: Part[]): UIMessage[] => [
+const thread = (...parts: Array<Part>): Array<UIMessage> => [
   { id: "u1", role: "user", parts: [{ type: "text", text: "dinner?" }] },
   { id: "a1", role: "assistant", parts: [{ type: "step-start" }, ...parts] },
 ]

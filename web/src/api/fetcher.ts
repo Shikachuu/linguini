@@ -1,4 +1,5 @@
-import { z, type ZodType } from "zod"
+import { z } from "zod"
+import type { ZodType } from "zod"
 
 export class ApiError extends Error {
   readonly status: number
@@ -34,7 +35,9 @@ export type ApiFetchInit<T> = RequestInit & { schema?: ZodType<T> }
 export const apiHeaders = (method: string, headers?: HeadersInit): Headers => {
   const result = new Headers(headers)
 
-  if (!SAFE_METHODS.has(method.toUpperCase())) result.set("X-Requested-With", "linguini")
+  if (!SAFE_METHODS.has(method.toUpperCase())) {
+    result.set("X-Requested-With", "linguini")
+  }
 
   return result
 }

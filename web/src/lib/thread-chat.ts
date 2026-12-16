@@ -1,11 +1,13 @@
 import { Chat } from "@ai-sdk/react"
 import type { QueryClient } from "@tanstack/react-query"
-import { DefaultChatTransport, type UIMessage } from "ai"
+import { DefaultChatTransport } from "ai"
+import type { UIMessage } from "ai"
 import { nanoid } from "nanoid"
 import { toast } from "sonner"
 import { apiHeaders } from "@/api/fetcher"
 import { getGetThreadQueryKey, getListThreadsQueryKey } from "@/api/gen/endpoints/chat/chat"
-import { ASK_TOOL, answersReady, reopenAsks, type AskOutput } from "@/lib/ask"
+import { ASK_TOOL, answersReady, reopenAsks } from "@/lib/ask"
+import type { AskOutput } from "@/lib/ask"
 import { chatErrorMessage, chatRequestBody } from "@/lib/chat"
 import { invalidatePantry } from "@/lib/pantry"
 import { invalidateRecipes } from "@/lib/recipes"
@@ -16,7 +18,7 @@ export type QueuedMessage = {
 }
 
 export type ThreadChatState = {
-  queued: readonly QueuedMessage[]
+  queued: ReadonlyArray<QueuedMessage>
   startedAt: number | null
   returned: string | null
 }
@@ -41,7 +43,7 @@ export class ThreadChat {
   #sentAnswers: ReadonlySet<string> = new Set()
   readonly #listeners = new Set<() => void>()
 
-  constructor(queryClient: QueryClient, hid: string, tid: string, messages: UIMessage[], loadedAt: number) {
+  constructor(queryClient: QueryClient, hid: string, tid: string, messages: Array<UIMessage>, loadedAt: number) {
     this.hid = hid
     this.#syncedAt = loadedAt
     this.chat = new Chat({
@@ -56,7 +58,10 @@ export class ThreadChat {
       }),
       sendAutomaticallyWhen: ({ messages: current }) => answersReady(current, this.#answered),
       onFinish: ({ isAbort, isError }) => {
-        if (this.#forgotten) return
+        if (this.#forgotten) {
+          return
+        }
+
         this.#setState({ ...this.#state, startedAt: null })
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: getListThreadsQueryKey(hid) }),
@@ -90,7 +95,9 @@ export class ThreadChat {
         })
       },
       onError: (error) => {
-        if (!this.#forgotten) toast.error(chatErrorMessage(error))
+        if (!this.#forgotten) {
+          toast.error(chatErrorMessage(error))
+        }
       },
     })
   }
@@ -110,7 +117,9 @@ export class ThreadChat {
   }
 
   submit(text: string) {
-    if (this.#forgotten) return
+    if (this.#forgotten) {
+      return
+    }
 
     if (this.busy) {
       this.#setState({ ...this.#state, queued: [...this.#state.queued, { id: nanoid(), text }] })
@@ -120,7 +129,10 @@ export class ThreadChat {
   }
 
   answer(toolCallId: string, output: AskOutput) {
-    if (this.#forgotten || this.busy) return
+    if (this.#forgotten || this.busy) {
+      return
+    }
+
     this.#answered = new Set([...this.#answered, toolCallId])
     this.#setState({ ...this.#state, startedAt: Date.now() })
     void this.chat.addToolOutput({ tool: ASK_TOOL, toolCallId, output })
@@ -138,13 +150,18 @@ export class ThreadChat {
   takeReturned(): string | null {
     const { returned } = this.#state
 
-    if (returned !== null) this.#setState({ ...this.#state, returned: null })
+    if (returned !== null) {
+      this.#setState({ ...this.#state, returned: null })
+    }
 
     return returned
   }
 
-  sync(messages: UIMessage[], loadedAt: number) {
-    if (this.#interrupted || this.busy || this.#state.queued.length > 0 || loadedAt <= this.#syncedAt) return
+  sync(messages: Array<UIMessage>, loadedAt: number) {
+    if (this.#interrupted || this.busy || this.#state.queued.length > 0 || loadedAt <= this.#syncedAt) {
+      return
+    }
+
     this.#syncedAt = loadedAt
     this.#answered = new Set()
     this.chat.messages = messages
@@ -168,13 +185,19 @@ export class ThreadChat {
   #sendNext() {
     const [next, ...rest] = this.#state.queued
 
-    if (next === undefined || this.busy) return
+    if (next === undefined || this.busy) {
+      return
+    }
+
     this.#setState({ ...this.#state, queued: rest })
     this.#send(next.text)
   }
 
   #returnQueued() {
-    if (this.#state.queued.length === 0) return
+    if (this.#state.queued.length === 0) {
+      return
+    }
+
     const texts = [this.#state.returned, ...this.#state.queued.map((message) => message.text)]
     const returned = texts.filter((text) => text !== null).join("\n\n")
     this.#setState({ ...this.#state, queued: [], returned })
@@ -183,7 +206,9 @@ export class ThreadChat {
   #setState(state: ThreadChatState) {
     this.#state = state
 
-    for (const listener of this.#listeners) listener()
+    for (const listener of this.#listeners) {
+      listener()
+    }
   }
 }
 
@@ -193,12 +218,15 @@ export const threadChat = (
   queryClient: QueryClient,
   hid: string,
   tid: string,
-  messages: UIMessage[],
+  messages: Array<UIMessage>,
   loadedAt: number,
 ): ThreadChat => {
   const existing = threadChats.get(tid)
 
-  if (existing) return existing
+  if (existing) {
+    return existing
+  }
+
   const created = new ThreadChat(queryClient, hid, tid, messages, loadedAt)
   threadChats.set(tid, created)
 
@@ -212,10 +240,14 @@ export const forgetThreadChat = (tid: string) => {
 
 export const forgetHouseholdChats = (hid: string) => {
   for (const [tid, session] of threadChats) {
-    if (session.hid === hid) forgetThreadChat(tid)
+    if (session.hid === hid) {
+      forgetThreadChat(tid)
+    }
   }
 }
 
 export const forgetAllThreadChats = () => {
-  for (const tid of threadChats.keys()) forgetThreadChat(tid)
+  for (const tid of threadChats.keys()) {
+    forgetThreadChat(tid)
+  }
 }

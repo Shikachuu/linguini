@@ -1,6 +1,7 @@
 import { useChat } from "@ai-sdk/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { isToolUIPart, type UIMessage } from "ai"
+import { isToolUIPart } from "ai"
+import type { UIMessage } from "ai"
 import { XIcon } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { StickToBottomContext } from "use-stick-to-bottom"
@@ -27,12 +28,13 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { isAskPart, waitingAskIds } from "@/lib/ask"
 import { formatElapsed, keyedParts, sourcesOf } from "@/lib/chat"
-import { threadChat, type ThreadChat } from "@/lib/thread-chat"
+import { threadChat } from "@/lib/thread-chat"
+import type { ThreadChat } from "@/lib/thread-chat"
 
 type ChatViewProps = {
   hid: string
   tid: string
-  initialMessages: UIMessage[]
+  initialMessages: Array<UIMessage>
   loadedAt: number
 }
 
@@ -68,7 +70,10 @@ const Composer = ({ session, onSend }: { session: ThreadChat; onSend: () => void
   const { textInput } = usePromptInputController()
 
   useEffect(() => {
-    if (returned === null) return
+    if (returned === null) {
+      return
+    }
+
     const draft = textInput.value.trim()
     textInput.setInput(draft ? `${returned}\n\n${draft}` : returned)
     session.takeReturned()
@@ -79,7 +84,10 @@ const Composer = ({ session, onSend }: { session: ThreadChat; onSend: () => void
       onSubmit={({ text }) => {
         const message = text.trim()
 
-        if (!message) return
+        if (!message) {
+          return
+        }
+
         session.submit(message)
         onSend()
       }}

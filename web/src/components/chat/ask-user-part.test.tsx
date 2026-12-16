@@ -11,7 +11,7 @@ import { server } from "@/test/server"
 
 const CHAT_URL = "*/api/households/h1/threads/:tid/chat"
 
-const sse = (...chunks: object[]): Response => {
+const sse = (...chunks: Array<object>): Response => {
   const body = [...chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`), "data: [DONE]\n\n"].join("")
 
   return new HttpResponse(body, {
@@ -41,15 +41,15 @@ const DISH = {
   multi_select: true,
 }
 
-const ask = (questions: object[]): Response =>
+const ask = (questions: Array<object>): Response =>
   sse(
     { type: "start" },
     { type: "tool-input-available", toolCallId: "c1", toolName: "ask_user_question", input: { questions } },
     { type: "finish" },
   )
 
-const scripted = (...responses: (() => Response)[]) => {
-  const bodies: unknown[] = []
+const scripted = (...responses: Array<() => Response>) => {
+  const bodies: Array<unknown> = []
   server.use(
     http.post(CHAT_URL, async ({ request }) => {
       bodies.push(await request.json())
@@ -61,11 +61,11 @@ const scripted = (...responses: (() => Response)[]) => {
   return bodies
 }
 
-const view = (messages: UIMessage[] = []) => <ChatView hid="h1" tid="t1" initialMessages={messages} loadedAt={0} />
+const view = (messages: Array<UIMessage> = []) => <ChatView hid="h1" tid="t1" initialMessages={messages} loadedAt={0} />
 
 const input = () => screen.getByPlaceholderText("Message the kitchen")
 
-const asked = (part: UIMessage["parts"][number]): UIMessage[] => [
+const asked = (part: UIMessage["parts"][number]): Array<UIMessage> => [
   { id: "u1", role: "user", parts: [{ type: "text", text: "dinner?" }] },
   { id: "a1", role: "assistant", parts: [part] },
 ]
@@ -266,7 +266,7 @@ describe("AskUserPart form", () => {
   })
 
   it("reopens a locally answered question when the user types a message instead", async () => {
-    const twoCalls: UIMessage[] = [
+    const twoCalls: Array<UIMessage> = [
       { id: "u1", role: "user", parts: [{ type: "text", text: "dinner?" }] },
       {
         id: "a1",

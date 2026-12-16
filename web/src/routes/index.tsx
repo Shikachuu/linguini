@@ -24,14 +24,20 @@ export const Route = createFileRoute("/")({
 
     try {
       me = await loadMe(context.queryClient)
-    } catch (cause) {
-      if (isUnauthorized(cause)) redirect({ to: "/login", throw: true })
-      throw cause
+    } catch (error) {
+      if (isUnauthorized(error)) {
+        redirect({ to: "/login", throw: true })
+      }
+
+      throw error
     }
 
     const hid = pickHousehold(me.households)
 
-    if (hid !== undefined) redirect({ to: "/h/$hid/chat", params: { hid }, throw: true })
+    if (hid !== undefined) {
+      redirect({ to: "/h/$hid/chat", params: { hid }, throw: true })
+    }
+
     redirect({ to: "/welcome", throw: true })
   },
 })
